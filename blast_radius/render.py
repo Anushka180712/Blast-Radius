@@ -1,0 +1,169 @@
+"""Plain-text rendering of reports for a terminal."""
+
+from __future__ import annotations
+
+import os
+import sys
+from datetime import datetime, timezone
+
+
+class Style:
+    def __init__(self, enabled: bool):
+        self.enabled = enabled
+
+    def _wrap(self, code: str, text: str) -> str:
+        return f"\033[{code}m{text}\033[0m" if self.enabled else text
+
+    def bold(self, t: str) -> str:
+        return self._wrap("1", t)
+
+    def dim(self, t: str) -> str:
+        return self._wrap("2", t)
+
+    def red(self, t: str) -> str:
+        return self._wrap("31", t)
+
+    def yellow(self, t: str) -> str:
+        return self._wrap("33", t)
+
+    def green(self, t: str) -> str:
+        return self._wrap("32", t)
+
+
+def style_for(stream=sys.stdout) -> Style:
+    return Style(stream.isatty() and "NO_COLOR" not in os.environ and os.environ.get("TERM") != "dumb")
+
+
+def _short(node_id: str) -> str:
+    return node_id.split(":", 1)[-1]
+
+
+def _date(ts: int) -> str:
+    return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
+
+
+def _section(s: Style, title: str, block: dict) -> list[str]:
+    shown, total = len(block["items"]), block["total"]
+    more = "  " + s.dim(f"showing {shown} of {total}") if block["truncated"] else ""
+    return ["", f"{s.bold(title)} {s.dim(f'({total})')}{more}"]
+
+
+def impact_text(r: dict, s: Style) -> str:
+    risk = r["risk"]
+    paint = {"high": s.red, "medium": s.yellow, "low": s.green}[risk["level"]]
+    t = r["target"]
+    badge = paint("risk {}/100 ({})".format(risk["score"], risk["level"]))
+    out = [f"{s.bold(t['query'])}   {badge}"]
+    if t["kind"] in ("function",) and t["changed"]["items"]:
+        c = t["changed"]["items"][0]
+        out.append(s.dim(f"{c['path']}:{c['lineno']}   {c['signature']}"))
+    else:
+        names = [_short(c["id"]) for c in t["changed"]["items"]]
+        more = t["changed"]["total"] - len(names)
+        out.append(s.dim(", ".join(names) + (f" and {more} more" if more > 0 else "")))
+    out.append("")
+    for i, reason in enumerate(risk["reasons"]):
+        out.append(f"  {s.dim('why' if i == 0 else '   ')}  {reason}")
+
+    dep = r["dependents"]
+    out += _section(s, "Depends on it", dep)
+    width = max([len(_short(d["id"])) for d in dep["items"]] + [10])
+    for d in dep["items"]:
+        n = d["test_count"]
+        tests = s.red("untested") if n == 0 else s.dim(f"{n} test" if n == 1 else f"{n} tests")
+        hop = "direct" if d["depth"] == 1 else f"{d['depth']} hops"
+        out.append(f"  {_short(d['id']).ljust(width)}  {s.dim(hop.ljust(7))} {tests}")
+        if d["depth"] > 1:
+            out.append("  " + s.dim("  via " + " > ".join(_short(v) for v in d["via"][1:-1])))
+
+    blind = r["blind_spots"]
+    if blind["total"]:
+        out += _section(s, "No test reaches", blind)
+        w = max(len(_short(b["id"])) for b in blind["items"])
+        for b in blind["items"]:
+            out.append(f"  {_short(b['id']).ljust(w)}  {s.dim(b['path'] + ':' + str(b['lineno']))}")
+
+    tests = r["tests"]
+    out += _section(s, "Tests to run", tests)
+    if tests["command"]:
+        out.append(f"  {tests['command']}")
+    else:
+        out.append("  none found")
+
+    co = r["co_change"]
+    if co["total"]:
+        out += _section(s, "Usually changes with it", co)
+        w = max(len(c["path"]) for c in co["items"])
+        for c in co["items"]:
+            tag = s.yellow("  no import between them") if c["hidden"] else ""
+            detail = s.dim("{} shared commits, {}%".format(c["commits"], round(c["confidence"] * 100)))
+            out.append(f"  {c['path'].ljust(w)}  {detail}{tag}")
+
+    rev = r["reviewers"]
+    if rev["total"]:
+        out += _section(s, "Ask", rev)
+        w = max(len(p["name"]) for p in rev["items"])
+        for p in rev["items"]:
+            n = p["commits"]
+            detail = s.dim("{} {}, last {}".format(n, "commit" if n == 1 else "commits", _date(p["last_ts"])))
+            out.append(f"  {p['name'].ljust(w)}  {detail}")
+
+    hist = r["history"]
+    if hist["total"]:
+        out += _section(s, "Recent changes", hist)
+        for h in hist["items"]:
+            mark = s.yellow("fix ") if h["is_fix"] else "    "
+            out.append(f"  {s.dim(h['sha'])} {_date(h['ts'])} {mark}{h['subject'][:72]}")
+    return "\n".join(out) + "\n"
+
+
+def find_text(rows: list[dict], s: Style) -> str:
+    if not rows:
+        return "no matches\n"
+    w = max(len(_short(r["id"])) for r in rows)
+    lines = []
+    for r in rows:
+        score = s.dim("{:.3f}".format(r["score"]))
+        where = s.dim("{}:{}".format(r["path"], r["lineno"]))
+        lines.append(f"{score}  {_short(r['id']).ljust(w)}  {where}\n")
+    return "".join(lines)
+
+
+def hotspots_text(rows: list[dict], s: Style) -> str:
+    if not rows:
+        return "no hotspots\n"
+    w = max(len(_short(r["id"])) for r in rows)
+    head = f"{'function'.ljust(w)}  {'callers':>7}  {'changes':>7}  {'tests':>5}\n"
+    body = "".join(
+        f"{_short(r['id']).ljust(w)}  {r['fan_in']:>7}  {r['churn']:>7}  "
+        f"{(s.red('    0') if r['test_count'] == 0 else str(r['test_count']).rjust(5))}\n"
+        for r in rows
+    )
+    return s.dim(head) + body
+
+
+def error_text(err: dict, s: Style) -> str:
+    out = [f"{s.red('error')}: {err['message']}"]
+    if err["candidates"]:
+        out.append(s.dim("did you mean:"))
+        out += [f"  {c.get('id') or c.get('path')}" for c in err["candidates"]]
+    return "\n".join(out) + "\n"
+
+
+def table_text(rows: list[dict], s: Style) -> str:
+    if not rows:
+        return s.dim("no rows") + "\n"
+    cols = list(rows[0])
+    cells = [[_cell(r.get(c)) for c in cols] for r in rows]
+    widths = [min(60, max(len(c), *(len(row[i]) for row in cells))) for i, c in enumerate(cols)]
+    head = "  ".join(c.ljust(w) for c, w in zip(cols, widths, strict=True))
+    body = ["  ".join(v[:w].ljust(w) for v, w in zip(row, widths, strict=True)).rstrip() for row in cells]
+    return "\n".join([s.bold(head.rstrip()), *body, s.dim(f"{len(rows)} rows")]) + "\n"
+
+
+def _cell(value) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, float):
+        return f"{value:.3f}"
+    return str(value).replace("\n", " ")
