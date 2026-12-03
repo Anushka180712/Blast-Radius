@@ -199,6 +199,15 @@ def cmd_guard(args: argparse.Namespace) -> int:
         return 0
 
 
+def cmd_backtest(args: argparse.Namespace) -> int:
+    from . import backtest
+
+    with Store(_store_path(args)) as db:
+        result = backtest.run(db, last=args.last, window_days=args.window, depth=args.depth)
+    _emit(args, result, render.backtest_text)
+    return 0
+
+
 CLAIM_CONFLICT = 4
 
 
@@ -374,6 +383,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("sync", help="bring decisions and breakages from the journals into the store")
     common(sp)
     sp.set_defaults(func=cmd_sync)
+
+    sp = sub.add_parser("backtest", help="score past blast radii against the fixes that followed them")
+    sp.add_argument("--last", type=int, default=200, help="how many recent commits to score (default: 200)")
+    sp.add_argument("--window", type=int, default=30, help="days after a commit to look for fixes (default: 30)")
+    sp.add_argument("--depth", type=int, default=3)
+    common(sp)
+    sp.set_defaults(func=cmd_backtest)
 
     sp = sub.add_parser("guard", help="brief an agent before it edits a file; can stop risky edits")
     sp.add_argument("file", nargs="?", help="the file about to be edited")

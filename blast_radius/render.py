@@ -236,6 +236,37 @@ def claims_text(rows: list[dict], s: Style) -> str:
     return "\n".join(out) + "\n"
 
 
+def backtest_text(r: dict, s: Style) -> str:
+    if not r["commits_scored"]:
+        return "no commit was followed by a fix within the window; nothing to score\n"
+    f, fn = r["files"], r["functions"]
+    pct = lambda x: "n/a" if x is None else f"{round(x * 100)}%"  # noqa: E731
+    out = [
+        s.bold(f"{r['commits_scored']} commits, each scored against the fixes in the {r['window_days']} days after it"),
+        "",
+        "Where the later fixes landed, by file:",
+        f"  inside the blast radius        {pct(f['radius_recall']).rjust(4)}"
+        f"   ({f['radius_size']} files predicted on average)",
+        f"  in the files the commit changed {pct(f['touched_recall']).rjust(3)}   ({f['touched_size']} files)",
+        f"  by chance, same number of files {pct(f['chance_recall']).rjust(3)}   (of {f['files_in_repo']})",
+        "",
+        "By function:",
+        f"  inside the blast radius        {pct(fn['radius_recall']).rjust(4)}",
+        f"  in the functions it changed    {pct(fn['touched_recall']).rjust(4)}",
+    ]
+    if r["examples"]:
+        out += ["", "Caught by the blast radius, missed by the diff:"]
+        for e in r["examples"]:
+            chain = " > ".join(_short(v) for v in e["via"])
+            out.append(f"  {s.dim(e['commit'])} {e['subject'][:60]}")
+            d = e["days_later"]
+            when = "the same day" if d == 0 else f"{d} day{'s' if d != 1 else ''} later"
+            out.append(f"    fixed {when} in {s.dim(e['fix'])} {e['fix_subject'][:60]}")
+            out.append(f"    {s.dim('reached through ' + chain)}")
+    out += ["", s.dim(r["note"])]
+    return "\n".join(out) + "\n"
+
+
 def error_text(err: dict, s: Style) -> str:
     out = [f"{s.red('error')}: {err['message']}"]
     if err["candidates"]:

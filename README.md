@@ -60,6 +60,8 @@ Depends on it (22)  showing 5 of 22
 - **Claims for parallel work.** Agents (or people) claim the code they are about to change; a
   claim covers its blast radius too, so two agents hear about a collision even when they edit
   different functions. See [below](#claims-for-parallel-work).
+- **Backtested.** `blast backtest` replays past commits and checks whether their blast radius
+  pointed at the code that the next fixes touched. See [below](#how-good-is-the-prediction).
 - **A risk score with reasons.** 0 to 100, always with the sentences that produced it.
 - **Recent history.** The commits that touched the code, with fixes and referenced issues marked.
 
@@ -73,6 +75,7 @@ everything since a revision. A name that does not resolve returns the closest ma
 - `blast coupling`: file pairs that change together with nothing linking them.
 - `blast find`: functions by description ("wrap help text to terminal width").
 - `blast fragile`: code whose changes have broken the most tests.
+- `blast backtest`: how often past blast radii contained the code that later needed a fix.
 - `blast why`: decisions about a target, decisions matching some words by meaning, or the latest.
 - `blast query`: any read-only Cypher against the graph.
 
@@ -237,6 +240,7 @@ flowchart LR
 | `claims.py` | Claims for parallel work: overlap checks and writes in one transaction, release, expiry. |
 | `breaks.py` | Learning from breakage: JUnit and node-id parsing, `BROKE` edges, and how they rank reports. |
 | `journal.py` | The JSON Lines journals beside a store, and short, retried write access to it. |
+| `backtest.py` | Scores past blast radii against the fix commits that followed them. |
 | `owners.py` | CODEOWNERS rules (gitignore-style patterns, last match wins), read at ingestion. |
 
 ### Data model
@@ -533,6 +537,30 @@ of it is [`examples/term_len.html`](examples/term_len.html).
 - **`examples/`**: text, JSON and HTML output for `term_len`, produced from that store.
 - Your own stores go wherever `--store` or `$BLAST_RADIUS_STORE` points (default
   `./blast-radius.rl`). They are ignored by git.
+
+## How good is the prediction?
+
+`blast backtest` treats every past commit as a prediction: if this change causes trouble, it
+will show up inside its blast radius. It then looks at the fix commits in the 30 days after it
+and asks where those fixes landed. On click's history:
+
+```text
+$ blast --store data/click.rl backtest
+176 commits, each scored against the fixes in the 30 days after it
+
+Where the later fixes landed, by file:
+  inside the blast radius         60%   (5.2 files predicted on average)
+  in the files the commit changed 22%   (1.3 files)
+  by chance, same number of files 34%   (of 17)
+```
+
+So the blast radius finds almost three times as many of the files that later needed fixing as
+the diff alone, and clearly more than picking the same number of files at random. At function
+level the numbers are small (7% against 4%), because most fixes in a busy project are unrelated
+to the commit just before them; the gain is still there. The command also prints a few commits
+where the radius named the exact function a later fix changed, with the call chain that led
+there. Today's graph stands in for the code at each past commit, so read the numbers as an
+estimate. `--window`, `--last` and `--depth` change the setup; `--json` returns everything.
 
 ## Accuracy and limits
 
