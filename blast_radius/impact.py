@@ -1,0 +1,395 @@
+"""Change-impact analysis over a Blast Radius store.
+
+Four signals are read from the graph and blended into one report:
+
+* **structure**  - who calls the changed code, transitively (``CALLS``)
+* **verification** - which tests reach it, and which dependents no test reaches (``EXERCISES``)
+* **history**    - which files tend to change with it although nothing imports them (``CO_CHANGES_WITH``)
+* **ownership**  - who has written this code and its callers recently (``KNOWS``)
+
+Every list is bounded and reports whether it was truncated, so the output can be
+handed to an agent without blowing its context.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass
+from typing import Any
+
+from .embed import embed
+from .store import VECTOR_INDEX, Store
+
+DEPTH_DECAY = 0.6
+OWNERSHIP_HALF_LIFE_DAYS = 540
+MAX_DEPTH = 6
+
+_PATH_LINE = re.compile(r"^(?P<path>[^:]+\.py):(?P<line>\d+)$")
+
+
+class TargetError(LookupError):
+    """The target could not be resolved to code in the store.
+
+    ``code`` is a stable machine-readable reason and ``candidates`` holds the
+    closest matches, so a caller (human or agent) can retry without guessing.
+    """
+
+    def __init__(self, code: str, message: str, candidates: list[dict] | None = None):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.candidates = candidates or []
+
+    def to_dict(self) -> dict:
+        return {
+            "error": self.code,
+            "message": self.message,
+            "candidates": self.candidates,
+            "hint": "pass one of the candidate ids, a file path, or path:line",
+        }
+
+
+@dataclass
+class Target:
+    ids: list[str]  # function or class ids
+    label: str
+    kind: str  # function | class | file | diff | search
+
+
+def _fn_summary(row: dict) -> dict:
+    return {k: row[k] for k in ("id", "path", "lineno") if k in row}
+
+
+def find(db: Store, text: str, limit: int = 10, include_tests: bool = False) -> list[dict]:
+    """Rank functions by how well their names and docstrings match ``text``."""
+    where = "" if include_tests else "WHERE f.in_tests = false "
+    return db.rows(
+        "MATCH (f:Function) "
+        f"SEARCH f IN (VECTOR INDEX {VECTOR_INDEX} FOR $vec {where}LIMIT $limit) SCORE AS score "
+        "RETURN f.id AS id, f.signature AS signature, f.path AS path, f.lineno AS lineno, "
+        "f.doc AS doc, round(score, 3) AS score ORDER BY score DESC",
+        {"vec": embed(text), "limit": int(limit)},
+    )
+
+
+def resolve(db: Store, query: str) -> Target:
+    """Turn what a person or agent typed into concrete graph nodes.
+
+    Accepted forms, tried in order: a full id (``pkg.mod:Class.method``), a
+    ``path.py:line``, a file path, a qualified name (``Class.method``), a bare
+    name. Anything else falls back to a vector search and is reported as an
+    error with suggestions, never silently guessed.
+    """
+    query = query.strip()
+    if not query:
+        raise TargetError("empty_target", "no target given")
+
+    if ":" in query and not query.endswith(".py") and not _PATH_LINE.match(query):
+        hit = db.one(
+            "MATCH (n) WHERE (n:Function OR n:Class) AND n.id = $id RETURN n.id AS id, labels(n) AS labels",
+            {"id": query},
+        )
+        if hit:
+            return _expand(db, hit["id"], "Class" in hit["labels"])
+
+    m = _PATH_LINE.match(query)
+    if m:
+        path, line = _normalise_path(db, m["path"]), int(m["line"])
+        hit = db.one(
+            "MATCH (f:Function {path: $path}) WHERE f.lineno <= $line AND f.end_lineno >= $line "
+            "RETURN f.id AS id ORDER BY f.end_lineno - f.lineno ASC LIMIT 1",
+            {"path": path, "line": line},
+        )
+        if hit:
+            return Target([hit["id"]], hit["id"], "function")
+        raise TargetError("no_function_at_line", f"no function covers {path}:{line}")
+
+    if query.endswith(".py"):
+        path = _normalise_path(db, query)
+        ids = [r["id"] for r in db.rows("MATCH (f:Function {path: $path}) RETURN f.id AS id", {"path": path})]
+        if ids:
+            return Target(ids, path, "file")
+        raise TargetError("file_not_found", f"{query} is not in the store", _file_candidates(db, query))
+
+    rows = db.rows(
+        "MATCH (n) WHERE (n:Function AND (n.qualname = $q OR n.name = $q)) OR (n:Class AND n.name = $q) "
+        "RETURN n.id AS id, n.path AS path, n.lineno AS lineno, labels(n) AS labels, "
+        "coalesce(n.in_tests, false) AS is_test ORDER BY is_test, id LIMIT 25",
+        {"q": query},
+    )
+    prod = [r for r in rows if not r["is_test"]] or rows
+    if len(prod) == 1:
+        return _expand(db, prod[0]["id"], "Class" in prod[0]["labels"])
+    if len(prod) > 1:
+        raise TargetError(
+            "ambiguous_target", f"'{query}' matches {len(prod)} definitions", [_fn_summary(r) for r in prod[:10]]
+        )
+
+    suggestions = find(db, query, limit=5)
+    raise TargetError(
+        "target_not_found",
+        f"nothing named '{query}'",
+        [{"id": s["id"], "path": s["path"], "lineno": s["lineno"], "score": s["score"]} for s in suggestions],
+    )
+
+
+def _expand(db: Store, node_id: str, is_class: bool) -> Target:
+    if not is_class:
+        return Target([node_id], node_id, "function")
+    methods = [
+        r["id"]
+        for r in db.rows("MATCH (:Class {id: $id})-[:HAS_METHOD]->(m:Function) RETURN m.id AS id", {"id": node_id})
+    ]
+    return Target([node_id, *methods], node_id, "class")
+
+
+def _normalise_path(db: Store, path: str) -> str:
+    path = path.replace("\\", "/").removeprefix("./")
+    if db.one("MATCH (f:File {path: $p}) RETURN f.path AS p", {"p": path}):
+        return path
+    rows = db.rows("MATCH (f:File) WHERE f.path ENDS WITH $tail RETURN f.path AS p", {"tail": "/" + path})
+    return rows[0]["p"] if len(rows) == 1 else path
+
+
+def _file_candidates(db: Store, query: str) -> list[dict]:
+    stem = os.path.basename(query)[:-3]
+    return db.rows("MATCH (f:File) WHERE f.path CONTAINS $s RETURN f.path AS path LIMIT 5", {"s": stem})
+
+
+# ---------------------------------------------------------------------------
+# The report
+# ---------------------------------------------------------------------------
+
+
+def analyse(db: Store, target: Target, depth: int = 3, limit: int = 15) -> dict[str, Any]:
+    depth = max(1, min(int(depth), MAX_DEPTH))
+    limit = max(1, min(int(limit), 200))
+    meta = db.meta()
+    seeds = target.ids
+    fn_seeds = [s for s in seeds if not _is_class_id(db, s)]
+    class_seeds = [s for s in seeds if s not in fn_seeds]
+
+    changed = db.rows(
+        "MATCH (f:Function) WHERE f.id IN $ids RETURN f.id AS id, f.path AS path, f.lineno AS lineno, "
+        "f.signature AS signature, f.fan_in AS fan_in, f.test_count AS test_count, f.churn AS churn, "
+        "f.fix_commits AS fix_commits ORDER BY f.fan_in DESC",
+        {"ids": fn_seeds},
+    )
+    dependents = _dependents(db, fn_seeds, class_seeds, depth)
+    tests = _tests(db, fn_seeds)
+    blind = [d for d in dependents if d["test_count"] == 0]
+    untested_changed = [c for c in changed if not c["test_count"]]
+    coupling = _coupling(db, seeds)
+    reviewers = _reviewers(db, fn_seeds, dependents[:25], meta["head_ts"])
+    history = _history(db, seeds)
+    risk = _risk(changed, dependents, blind, tests, history, coupling)
+
+    return {
+        "target": {
+            "query": target.label,
+            "kind": target.kind,
+            "functions": len(fn_seeds),
+            "changed": _bounded(changed, limit),
+        },
+        "repo": {"name": meta["name"], "head": meta["head"][:12]},
+        "risk": risk,
+        "dependents": _bounded(dependents, limit),
+        "tests": {**_bounded(tests, limit), "command": _pytest_command(tests)},
+        "blind_spots": {
+            **_bounded(blind + untested_changed, limit),
+            "note": "code in the blast radius that no test reaches through the call graph",
+        },
+        "co_change": _bounded(coupling, limit),
+        "reviewers": _bounded(reviewers, min(limit, 5)),
+        "history": _bounded(history, min(limit, 8)),
+    }
+
+
+def _is_class_id(db: Store, node_id: str) -> bool:
+    return db.one("MATCH (c:Class {id: $id}) RETURN c.id AS id", {"id": node_id}) is not None
+
+
+def _bounded(items: list, limit: int) -> dict:
+    return {"total": len(items), "items": items[:limit], "truncated": len(items) > limit}
+
+
+def _dependents(db: Store, fn_seeds: list[str], class_seeds: list[str], depth: int) -> list[dict]:
+    if not fn_seeds and not class_seeds:
+        return []
+    # Instantiating a class counts as depending on it: treat the instantiation as a first hop.
+    rows = (
+        db.rows(
+            f"MATCH p = (c:Function {{in_tests: false}})-[:CALLS*1..{depth}]->(t:Function) "
+            "WHERE t.id IN $ids AND NOT c.id IN $ids "
+            "WITH c, p ORDER BY length(p) "
+            "WITH c, collect(p)[0] AS best, min(length(p)) AS depth, "
+            "     max(reduce(w = 1.0, r IN relationships(p) | w * r.weight)) AS confidence "
+            "RETURN c.id AS id, c.path AS path, c.lineno AS lineno, depth, confidence, "
+            "       c.fan_in AS fan_in, c.test_count AS test_count, [n IN nodes(best) | n.id] AS via",
+            {"ids": fn_seeds},
+        )
+        if fn_seeds
+        else []
+    )
+    seen = {r["id"] for r in rows}
+    if class_seeds:
+        for r in db.rows(
+            "MATCH (c:Function {in_tests: false})-[:INSTANTIATES]->(k:Class) WHERE k.id IN $ids "
+            "RETURN c.id AS id, c.path AS path, c.lineno AS lineno, 1 AS depth, 1.0 AS confidence, "
+            "c.fan_in AS fan_in, c.test_count AS test_count, [c.id, k.id] AS via",
+            {"ids": class_seeds},
+        ):
+            if r["id"] not in seen and r["id"] not in fn_seeds:
+                rows.append(r)
+                seen.add(r["id"])
+    for r in rows:
+        # Nearer, surer, and more widely used dependents matter more.
+        reach = 1.0 + min(r["fan_in"] or 0, 50) / 50
+        r["score"] = round(r["confidence"] * DEPTH_DECAY ** (r["depth"] - 1) * reach, 3)
+        r["test_count"] = r["test_count"] or 0
+    rows.sort(key=lambda r: (-r["score"], r["depth"], r["id"]))
+    return rows
+
+
+def _tests(db: Store, fn_seeds: list[str]) -> list[dict]:
+    if not fn_seeds:
+        return []
+    return db.rows(
+        "MATCH (t:Function)-[e:EXERCISES]->(f:Function) WHERE f.id IN $ids "
+        "WITH t, min(e.depth) AS depth, count(f) AS covers "
+        "RETURN t.id AS id, t.path AS path, t.name AS name, t.qualname AS qualname, t.lineno AS lineno, "
+        "depth, covers ORDER BY depth, covers DESC, id",
+        {"ids": fn_seeds},
+    )
+
+
+def _pytest_command(tests: list[dict], max_ids: int = 12) -> str | None:
+    if not tests:
+        return None
+    direct = [t for t in tests if t["depth"] == 1] or tests
+    if len(direct) <= max_ids:
+        nodes = sorted({f"{t['path']}::{t['qualname'].replace('.', '::')}" for t in direct})
+    else:
+        nodes = sorted({t["path"] for t in direct})
+    return "pytest " + " ".join(nodes)
+
+
+def _coupling(db: Store, seeds: list[str]) -> list[dict]:
+    """Files that historically change with the target's files. ``hidden`` marks pairs with no
+    import, call or test path between them: coupling static analysis cannot see."""
+    return db.rows(
+        "MATCH (f:File)-[:DEFINES]->(n) WHERE n.id IN $ids "
+        "WITH DISTINCT f "
+        "MATCH (f)-[r:CO_CHANGES_WITH]->(o:File) "
+        "RETURN o.path AS path, f.path AS with_file, r.commits AS commits, r.confidence AS confidence, "
+        "       o.is_test AS is_test, "
+        "       NOT EXISTS { (f)-[:IMPORTS]-(o) } "
+        "       AND NOT EXISTS { (f)-[:DEFINES]->(:Function)-[:CALLS|EXERCISES]-(:Function)<-[:DEFINES]-(o) } "
+        "       AS hidden "
+        "ORDER BY confidence DESC, commits DESC",
+        {"ids": seeds},
+    )
+
+
+def _reviewers(db: Store, fn_seeds: list[str], dependents: list[dict], head_ts: int) -> list[dict]:
+    weights = {s: 1.0 for s in fn_seeds}
+    for d in dependents:
+        weights.setdefault(d["id"], 0.35 * d["score"])
+    if not weights:
+        return []
+    rows = db.rows(
+        "MATCH (p:Person)-[k:KNOWS]->(f:Function) WHERE f.id IN $ids "
+        "RETURN p.id AS id, p.name AS name, f.id AS fn, k.commits AS commits, k.last_ts AS last_ts",
+        {"ids": list(weights)},
+    )
+    half_life = OWNERSHIP_HALF_LIFE_DAYS * 86400
+    people: dict[str, dict] = {}
+    for r in rows:
+        age = max(0, head_ts - r["last_ts"])
+        s = weights[r["fn"]] * r["commits"] * 0.5 ** (age / half_life)
+        p = people.setdefault(r["id"], {"name": r["name"], "score": 0.0, "commits": 0, "last_ts": 0, "knows": []})
+        p["score"] += s
+        p["commits"] += r["commits"]
+        p["last_ts"] = max(p["last_ts"], r["last_ts"])
+        p["knows"].append((s, r["fn"]))
+    out = []
+    for p in sorted(people.values(), key=lambda p: -p["score"]):
+        if p["score"] < 0.01:
+            continue
+        p["knows"] = [fn for _, fn in sorted(p["knows"], reverse=True)[:3]]
+        p["score"] = round(p["score"], 3)
+        out.append(p)
+    return out
+
+
+def _history(db: Store, seeds: list[str]) -> list[dict]:
+    return db.rows(
+        "MATCH (p:Person)-[:AUTHORED]->(c:Commit)-[:MODIFIED]->(n) WHERE n.id IN $ids "
+        "WITH DISTINCT c, p "
+        "OPTIONAL MATCH (c)-[:REFERENCES]->(i:Issue) "
+        "RETURN c.short AS sha, c.subject AS subject, c.ts AS ts, c.is_fix AS is_fix, p.name AS author, "
+        "       [x IN collect(i) | {number: x.number, url: x.url}] AS refs "
+        "ORDER BY ts DESC",
+        {"ids": seeds},
+    )
+
+
+def _risk(changed, dependents, blind, tests, history, coupling) -> dict:
+    """A 0-100 score with the reasons that produced it, so it can be argued with."""
+    reasons: list[str] = []
+    score = 0.0
+    n_dep = len(dependents)
+    if n_dep:
+        part = min(35.0, 8.0 * (n_dep**0.5))
+        score += part
+        reasons.append(f"{n_dep} functions depend on this code")
+    if dependents:
+        untested_share = len(blind) / len(dependents)
+        if untested_share > 0:
+            score += 25.0 * untested_share
+            reasons.append(f"{len(blind)} of them {_plural(len(blind), 'is', 'are')} not reached by any test")
+    if not tests:
+        score += 20.0
+        reasons.append("no test reaches the changed code")
+    elif not any(t["depth"] == 1 for t in tests):
+        score += 8.0
+        reasons.append("only indirect tests reach the changed code")
+    fixes = sum(1 for h in history if h["is_fix"])
+    if history:
+        share = fixes / len(history)
+        if fixes >= 2 and share >= 0.3:
+            score += 12.0 * share
+            reasons.append(f"{fixes} of {len(history)} past changes here were fixes")
+    hidden = [c for c in coupling if c["hidden"] and not c["is_test"]]
+    if hidden:
+        score += min(8.0, 3.0 * len(hidden))
+        reasons.append(
+            f"{len(hidden)} {_plural(len(hidden), 'file usually changes', 'files usually change')} "
+            "alongside it with no import linking them"
+        )
+    score = round(min(score, 100.0))
+    level = "high" if score >= 60 else "medium" if score >= 30 else "low"
+    if not reasons:
+        reasons.append("nothing depends on this code and its history is quiet")
+    return {"score": score, "level": level, "reasons": reasons}
+
+
+def _plural(n: int, one: str, many: str) -> str:
+    return one if n == 1 else many
+
+
+def hotspots(db: Store, limit: int = 15) -> list[dict]:
+    """Functions where a change travels far and little catches it.
+
+    exposure = callers x log2(2 + commits that touched it) / (1 + tests that reach it)
+    """
+    db.meta()
+    return db.rows(
+        "MATCH (f:Function {in_tests: false}) WHERE f.fan_in > 0 "
+        "WITH f, f.fan_in * (log(2.0 + f.churn) / log(2.0)) / (1.0 + f.test_count) AS exposure "
+        "RETURN f.id AS id, f.path AS path, f.lineno AS lineno, f.fan_in AS fan_in, f.churn AS churn, "
+        "f.test_count AS test_count, round(exposure, 2) AS exposure "
+        "ORDER BY exposure DESC LIMIT $limit",
+        {"limit": int(limit)},
+    )
