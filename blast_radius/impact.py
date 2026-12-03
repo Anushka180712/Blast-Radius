@@ -287,9 +287,12 @@ def _breakage_reason(risk: dict, tests: list[dict]) -> None:
     times = sum(t["broke_before"] for t in broke)
     risk["score"] = min(100, risk["score"] + min(12, 4 * len(broke)))
     risk["level"] = "high" if risk["score"] >= 60 else "medium" if risk["score"] >= 30 else "low"
+    n = len(broke)
+    count = f"{_times(times)} in all" if times > n else "each once"
+    if n == 1:
+        count = _times(times)
     risk["reasons"].append(
-        f"changes here have broken {len(broke)} {_plural(len(broke), 'test', 'tests')} before "
-        f"({_times(times)} in all); they run first"
+        f"changes here have broken {n} {_plural(n, 'test', 'tests')} before ({count}); they run first"
     )
 
 

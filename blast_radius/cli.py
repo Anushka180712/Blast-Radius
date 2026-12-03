@@ -170,7 +170,9 @@ def cmd_learn(args: argparse.Namespace) -> int:
         _dump({**result, "unknown": unknown})
     else:
         tail = "" if result["in_graph"] else " (saved to the journal; the store is open elsewhere)"
-        print(f"learned: changes to {result['changed']} functions broke {result['failed']} tests{tail}")
+        fns = "function" if result["changed"] == 1 else "functions"
+        tests = "test" if result["failed"] == 1 else "tests"
+        print(f"learned: changes to {result['changed']} {fns} broke {result['failed']} {tests}{tail}")
     return 0
 
 
