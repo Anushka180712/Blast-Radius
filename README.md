@@ -6,8 +6,23 @@ who know it best.
 
 ![The blast radius of click's term_len function](docs/view.png)
 
+## Try it in a minute
+
+The repository ships with a graph of [pallets/click](https://github.com/pallets/click), so there
+is nothing to build first.
+
+```sh
+git clone https://github.com/Anushka180712/Blast-Radius.git && cd Blast-Radius
+python3 -m venv .venv && . .venv/bin/activate
+pip install -e .
+blast --store data/click.rl serve --open
+```
+
+That opens <http://localhost:8765>: search for any function, read its report, and click through
+the graph from one caller to the next. The same answers are available at the terminal:
+
 ```text
-$ blast impact term_len
+$ blast --store data/click.rl impact term_len
 click._compat:term_len   risk 47/100 (medium)
 src/click/_compat.py:536   term_len(x: str) -> int
 
@@ -65,7 +80,12 @@ independent signals, and keeps the evidence for each:
   people who changed `Context.invoke`, not by whoever last reformatted `core.py`.
 
 It also works on what you have not committed yet: `blast diff` maps your working-tree changes
-onto functions and reports their combined blast radius.
+onto functions and reports their combined blast radius, and `--max-risk` turns that into a check
+a CI job can fail on.
+
+Across the whole repository, `blast coupling` lists the pairs of files that keep changing together
+although no import or call connects them. In click, `parser.py` and `types.py` share 21 commits
+and `decorators.py` and `exceptions.py` share 22, with no code path between either pair.
 
 ## How it uses Relate
 
@@ -92,7 +112,8 @@ Relate features in use:
 | Transactions | ingestion writes code and history in one transaction, derived edges in a second |
 | Variable-length paths, `reduce`, `collect(p)[0]` | ranked dependents with their call chains (`impact.py`) |
 | Graph-derived edges written back with Cypher | `EXERCISES`, `KNOWS`, `fan_in`, `churn` (`ingest.py`) |
-| Existential subqueries | hidden-coupling check (`impact.py`) |
+| Existential subqueries | hidden-coupling checks, per target and repository-wide (`impact.py`) |
+| `CALL` subqueries | the store summary on the explorer's front page, in one round trip |
 | Vector index and `SEARCH` | `blast find` and "did you mean" suggestions |
 | Parameters everywhere | no query text is ever built from user input |
 
@@ -114,6 +135,7 @@ flowchart LR
     Q --> C[cli.py<br/>text or JSON]
     Q --> M[mcp_server.py<br/>stdio MCP tools]
     Q --> V[view.py<br/>self-contained HTML]
+    Q --> W[serve.py<br/>local explorer]
 ```
 
 | Module | Responsibility |
@@ -126,7 +148,8 @@ flowchart LR
 | `diff.py` | Maps `git diff -U0` hunks onto functions in the current tree. |
 | `cli.py`, `render.py` | The `blast` command and its terminal output. |
 | `mcp_server.py` | A small MCP server over stdio with no third-party dependency. |
-| `view.py`, `assets/view.html` | A single HTML file with the report and a radial graph. No network requests. |
+| `view.py`, `assets/` | The report page and its radial graph, with styles and scripts inlined so one file works offline. |
+| `serve.py` | `blast serve`: a read-only explorer on loopback, built on the standard library's HTTP server. |
 
 ### Data model
 
@@ -198,6 +221,10 @@ than 25 files (formatting sweeps, licence headers) are ignored.
 `commits × 0.5^(age / 540 days)`; dependents count at 35% of their impact score.
 Recent, focused authors outrank someone who touched the file once a decade ago.
 
+**Hidden coupling across the repository** uses the same two existential checks over every
+`CO_CHANGES_WITH` pair, keeps the stronger direction, and ignores test files, which change with
+their subject by design.
+
 **Risk** is a 0–100 score built from the number of dependents, the untested share, whether any
 test reaches the change directly, the share of past changes that were fixes, and hidden
 coupling. It always comes with the sentences that produced it.
@@ -220,11 +247,14 @@ pip install -r requirements-dev.txt -e .
 ```sh
 export BLAST_RADIUS_STORE=data/click.rl
 
+blast serve --open                          # browse it at http://localhost:8765
+
 blast impact term_len                       # the report above
 blast impact Context.invoke --json          # the same, for agents
 blast impact src/click/parser.py:300        # whatever function covers that line
 blast find "wrap help text to terminal width"
 blast hotspots                              # far-reaching code that few tests reach
+blast coupling                              # files that change together with nothing linking them
 blast view term_len -o term_len.html        # open it in a browser
 blast query "MATCH (p:Person)-[k:KNOWS]->(f:Function {name: 'invoke'})
              RETURN p.name AS person, f.id AS fn, k.commits AS commits
@@ -242,6 +272,28 @@ blast --store ../myproject.rl diff HEAD~3     # or of the last three commits
 
 Ingesting click (1,186 functions, 2,190 commits) takes about 20 seconds on a laptop.
 
+### The explorer
+
+![The explorer's front page for click](docs/explore.png)
+
+`blast serve` starts with the places a change travels furthest and the hidden file pairs. Every
+function name is a link to its own report; in the graph, click a node to pin its call chain and
+follow "Open its blast radius", or double-click it. Press `/` to jump to the search box. The
+server binds to `127.0.0.1`, opens the store read-only, refuses requests addressed to any other
+host name, and sends a strict content security policy. It is meant for your own machine.
+
+### In CI
+
+`--max-risk` makes `impact` and `diff` exit with status 3 when the score is above a limit, so a
+pipeline can ask for a closer review of far-reaching changes:
+
+```yaml
+- run: blast ingest . --store blast-radius.rl
+- run: blast --store blast-radius.rl diff origin/${{ github.base_ref }} --max-risk 60
+```
+
+Check out with `fetch-depth: 0` so the history signals have something to read.
+
 ### From a coding agent
 
 `blast mcp` serves the store over MCP on stdio, read-only. Add it to any MCP client:
@@ -258,7 +310,7 @@ Ingesting click (1,186 functions, 2,190 commits) takes about 20 seconds on a lap
 ```
 
 Tools: `blast_radius` (target), `blast_radius_of_diff` (uncommitted or since a revision),
-`find_code` and `hotspots`. Every list is bounded by `limit` and reports `total` and
+`find_code`, `hotspots` and `hidden_coupling`. Every list is bounded by `limit` and reports `total` and
 `truncated`. A target that does not resolve returns an error code with candidate ids to retry
 with, never a guess. [`integrations/skill/SKILL.md`](integrations/skill/SKILL.md) is a
 ready-made agent skill describing when to call it.
@@ -312,11 +364,12 @@ language, so co-change and ownership are available for every file in a repositor
 ```sh
 make check      # ruff and the test suite
 make demo       # run the committed store end to end
+make serve      # open the explorer on the committed store
 ```
 
 The tests build a small repository with known history in a temporary directory and check
-parsing, history mining, every report section, the CLI, the MCP server and the HTML view
-against it. CI runs them on Linux and macOS with Python 3.10, 3.12 and 3.13, and checks that
+parsing, history mining, every report section, the CLI, the MCP server, the HTML view and the
+explorer (including a real HTTP round trip) against it. CI runs them on Linux and macOS with Python 3.10, 3.12 and 3.13, and checks that
 the committed store still opens with the current code.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).

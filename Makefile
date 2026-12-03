@@ -3,7 +3,7 @@ VENV   ?= .venv
 BIN    := $(VENV)/bin
 STORE  ?= data/click.rl
 
-.PHONY: install test lint format check demo store clean
+.PHONY: install test lint format check demo serve store clean
 
 install:            ## create a virtualenv and install the package with dev tools
 	$(PYTHON) -m venv $(VENV)
@@ -27,6 +27,9 @@ demo:               ## query the committed click store and write the HTML view
 	$(BIN)/blast --store $(STORE) impact term_len
 	$(BIN)/blast --store $(STORE) view term_len -o blast-radius.html
 	@echo "open blast-radius.html in a browser"
+
+serve:              ## browse the committed click store at http://localhost:8765
+	$(BIN)/blast --store $(STORE) serve --open
 
 store:              ## rebuild data/click.rl from a fresh clone of pallets/click
 	rm -rf .cache/click
