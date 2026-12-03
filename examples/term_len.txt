@@ -1,9 +1,19 @@
-click._compat:term_len   risk 47/100 (medium)
+click._compat:term_len   risk 52/100 (medium)
 src/click/_compat.py:536   term_len(x: str) -> int
 
   why  22 functions depend on this code
        8 of them are not reached by any test
        1 file usually changes alongside it with no import linking them
+       1 recorded decision explains why this code is the way it is; read before changing it
+
+Why it is this way (2)
+  Measures display width after stripping ANSI escape codes, so styled text still lines
+  up in help output and progress bars. Use it instead of len() for anything printed to a
+  terminal.
+    Example, from the source, 2026-12-03
+  Prints the label only once when output is not a terminal, and redraws only when the
+  line has changed, so piped output and CI logs are not flooded with progress lines.
+    Example, from the source, 2026-12-03 (about ProgressBar.render_progress)
 
 Depends on it (22)  showing 5 of 22
   ProgressBar.render_progress  direct  untested
@@ -28,6 +38,10 @@ Usually changes with it (5)
   src/click/core.py          33 shared commits, 27%  no import between them
   src/click/termui.py        31 shared commits, 25%
   src/click/types.py         29 shared commits, 24%
+
+If it breaks, call (2)
+  1. David Lord  changed this code once, most recently April 2021
+  2. Ofek Lev    knows ProgressBar.render_progress, which no test reaches
 
 Ask (21)  showing 5 of 21
   Kevin Deldycke  11 commits, last 2026-11-14

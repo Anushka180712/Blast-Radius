@@ -45,6 +45,21 @@
   .block h2 span::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--dot, var(--muted)); }
   .block.b-dep { --dot: var(--hop1); } .block.b-test { --dot: var(--test); } .block.b-co { --dot: var(--hop3); }
   .block.b-people { --dot: var(--accent); } .block.b-hist { --dot: var(--ink); }
+  .block.b-why { --dot: #c98a1b; } .block.b-esc { --dot: var(--plum); }
+  .note-card { margin: 0 0 10px; padding: 12px 14px 10px; background: #fff8e6; border: 1px solid #f0dfb2; border-left: 3px solid #d9a23a;
+               border-radius: 8px; }
+  .note-card p { margin: 0; color: var(--ink); font-size: 13.5px; line-height: 1.55; }
+  .note-card .by { margin-top: 6px; font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 10px; }
+  .note-card .by .about { font: 11.5px var(--mono); color: var(--amber); }
+  .note-card.near { background: var(--surface); border-left-color: var(--rule-strong); }
+  .steps { list-style: none; margin: 0; padding: 0; counter-reset: step; }
+  .steps li { display: grid; grid-template-columns: 24px 1fr; gap: 2px 10px; padding: 8px 0; border-top: 1px solid var(--rule); }
+  .steps li:first-child { border-top: 0; }
+  .steps .n { grid-row: span 2; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+              font: 600 11px var(--sans); color: #fff; background: var(--plum); }
+  .steps li.codeowner .n { background: var(--accent); } .steps li.former .n { background: var(--muted); }
+  .steps li.neighbour .n { background: var(--hop2); }
+  .steps .who { font-weight: 500; } .steps .why { font-size: 12px; color: var(--muted); }
   .block h2 small { font-weight: 400; color: var(--muted); font-size: 12px; }
   .list { list-style: none; margin: 0; padding: 0; }
   .item { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 0;
@@ -208,6 +223,17 @@
         + `<div class="fact f-test"><b>${r.tests.total}</b><span>tests</span></div>`
         + `<div class="fact f-people"><b>${r.reviewers.total}</b><span>people</span></div></div>`;
 
+  const notes = r.decisions || { total: 0, items: [] };
+  if (notes.total) {
+    html += `<section class="block b-why"><h2><span>Why it is this way</span> <small>${count(notes)}</small></h2>`
+          + notes.items.map((d) => `<div class="note-card${d.direct ? "" : " near"}"><p>${esc(d.text)}</p><div class="by">`
+              + `<span>${esc(d.author || "Unsigned")} · ${day(d.ts)}</span>`
+              + (d.commit ? `<span class="about">${esc(d.commit.slice(0, 9))}</span>` : "")
+              + (d.direct ? "" : `<span class="about">about ${d.about.map((a) => esc(short(a))).join(", ")}</span>`)
+              + `</div></div>`).join("")
+          + `</section>`;
+  }
+
   html += `<section class="block b-dep"><h2><span>Depends on it</span> <small>${count(r.dependents)}</small></h2>`
         + list("dependents", r.dependents.items, (d) => fnRow(d.id, d.test_count
             ? `<i class="hop" style="background:var(--hop${Math.min(d.depth, 3)})"></i>${d.depth === 1 ? "direct" : d.depth + " hops"} · <span class="tc">${plural(d.test_count, "test", "tests")}</span>`
@@ -224,6 +250,12 @@
           + list("co_change", r.co_change.items, (c) =>
               `<li class="item"><span class="name" title="${esc(c.path)}">${esc(c.path)}</span><span class="meta">${c.hidden ? `<span class="tag co">no import</span> ` : ""}${Math.round(c.confidence * 100)}%</span></li>`)
           + `<p class="note">How often a commit to this file also touched the other one. “No import” marks coupling the code itself does not show.</p></section>`;
+  }
+  const chain = r.escalation || { total: 0, items: [] };
+  if (chain.total) {
+    html += `<section class="block b-esc"><h2><span>If it breaks, call</span> <small>in this order</small></h2><ol class="steps">`
+          + chain.items.map((e) => `<li class="${esc(e.kind)}"><span class="n">${e.step}</span><span class="who">${esc(e.who)}</span><span class="why">${esc(e.why)}</span></li>`).join("")
+          + `</ol></section>`;
   }
   if (r.reviewers.total) {
     html += `<section class="block b-people"><h2><span>Who to ask</span> <small>${count(r.reviewers)}</small></h2>`

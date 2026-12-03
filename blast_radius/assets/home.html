@@ -54,6 +54,16 @@
   .c-hot h2 { color: #7a4c06; --dot: var(--hop1); }
   .c-co h2, .c-co .sub { background: var(--plum-wash); }
   .c-co h2 { color: #6e3a63; }
+  .c-why { margin-top: 20px; }
+  .c-why h2, .c-why .sub { background: #fff4da; }
+  .c-why h2 { color: #7a4c06; --dot: #d9a23a; }
+  .notes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; padding: 4px 0 14px; }
+  .note { padding: 12px 14px; border-radius: 8px; background: #fffaf0; border: 1px solid #f0dfb2; border-left: 3px solid #d9a23a; }
+  .note p { margin: 0; font-size: 13.5px; line-height: 1.55; }
+  .note .by { margin-top: 6px; font-size: 12px; color: var(--muted); }
+  .note .by a { font: 12px var(--mono); color: var(--amber); }
+  .hint { margin: 0 0 16px; padding: 12px 14px; border-radius: 8px; background: var(--bg); border: 1px dashed var(--rule-strong);
+          font: 12.5px var(--mono); white-space: pre-wrap; word-break: break-word; color: var(--soft); }
   h2 { font-size: 14px; font-weight: 600; margin: 0; display: flex; align-items: center; gap: 8px; }
   h2::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--dot, var(--accent)); }
   .c-co h2 { --dot: var(--hop3); }
@@ -77,7 +87,8 @@
     .hero-art { display: none; }
     .lede h1 { font-size: 34px; }
     .page { padding: 0 20px 64px; }
-    .cols { grid-template-columns: 1fr; gap: 40px; }
+    .cols { grid-template-columns: 1fr; gap: 20px; }
+    .notes { grid-template-columns: 1fr; }
     .stats { grid-template-columns: repeat(3, 1fr); }
     .top .crumb { display: none; }
   }

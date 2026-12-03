@@ -1,6 +1,6 @@
 ---
 name: blast-radius
-description: Check what a code change will affect before and after editing a Python repository. Use before modifying a function, class or file, and before committing, to find dependents, tests to run, untested callers, co-changing files and reviewers.
+description: Check what a code change will affect before and after editing a Python repository. Use before modifying a function, class or file, and before committing, to find dependents, tests to run, untested callers, co-changing files, recorded decisions and who to contact.
 ---
 
 # Blast Radius
@@ -29,6 +29,9 @@ Use the report like this:
 - `co_change`: files that usually change together with this one. Entries with
   `"hidden": true` have no import or call between them; check them by hand.
 - `tests.command`: the narrowest test command that covers the change.
+- `decisions`: recorded reasons why this code is the way it is. Do not undo one without telling
+  the user which decision the change goes against.
+- `escalation`: who to contact, in order, if the change breaks something.
 
 ## Before committing
 
@@ -39,6 +42,15 @@ blast diff --json
 This maps the uncommitted diff onto functions and reports the combined blast radius. Run the
 `tests.command` it returns, and list `reviewers` in the pull request description when the
 change crosses code you did not write.
+
+## After a deliberate choice
+
+When you and the user settle on something a later reader might "fix" by mistake (a workaround,
+an odd-looking constant, a compatibility shim), record the reason:
+
+```sh
+blast remember <target> -m "<what was decided and why, in a sentence or two>" --author "<the user>"
+```
 
 ## When the store is stale
 

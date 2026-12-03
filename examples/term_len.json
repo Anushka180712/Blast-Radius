@@ -25,12 +25,13 @@
     "head": "08b803cf32ce"
   },
   "risk": {
-    "score": 47,
+    "score": 52,
     "level": "medium",
     "reasons": [
       "22 functions depend on this code",
       "8 of them are not reached by any test",
-      "1 file usually changes alongside it with no import linking them"
+      "1 file usually changes alongside it with no import linking them",
+      "1 recorded decision explains why this code is the way it is; read before changing it"
     ]
   },
   "dependents": {
@@ -568,6 +569,54 @@
         "confidence": 0.238,
         "is_test": false,
         "hidden": false
+      }
+    ],
+    "truncated": false
+  },
+  "decisions": {
+    "total": 2,
+    "items": [
+      {
+        "id": "151e57705552",
+        "text": "Measures display width after stripping ANSI escape codes, so styled text still lines up in help output and progress bars. Use it instead of len() for anything printed to a terminal.",
+        "author": "Example, from the source",
+        "ts": 1796304588,
+        "commit": "",
+        "commit_subject": null,
+        "about": [
+          "click._compat:term_len"
+        ],
+        "direct": true
+      },
+      {
+        "id": "28215a2e8198",
+        "text": "Prints the label only once when output is not a terminal, and redraws only when the line has changed, so piped output and CI logs are not flooded with progress lines.",
+        "author": "Example, from the source",
+        "ts": 1796304589,
+        "commit": "",
+        "commit_subject": null,
+        "about": [
+          "click._termui_impl:ProgressBar.render_progress"
+        ],
+        "direct": false
+      }
+    ],
+    "truncated": false
+  },
+  "escalation": {
+    "total": 2,
+    "items": [
+      {
+        "step": 1,
+        "who": "David Lord",
+        "kind": "expert",
+        "why": "changed this code once, most recently April 2021"
+      },
+      {
+        "step": 2,
+        "who": "Ofek Lev",
+        "kind": "neighbour",
+        "why": "knows ProgressBar.render_progress, which no test reaches"
       }
     ],
     "truncated": false

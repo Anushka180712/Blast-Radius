@@ -37,6 +37,73 @@ Depends on it (22)  showing 5 of 22
   ...
 ```
 
+## Features
+
+**Before a change**
+
+- **Ranked dependents.** Every function that calls the target, directly or up to six calls
+  away, ranked by distance, how sure each call edge is and how widely the caller is used. Each
+  one carries the exact call chain that links it to the change.
+- **Tests to run.** The tests that reach the change through the call graph, and the narrowest
+  `pytest` command that runs them.
+- **Blind spots.** Dependents that no test reaches, so a mistake there would pass CI.
+- **Hidden coupling.** Files that keep changing in the same commits as the target although no
+  import or call connects them.
+- **Decision memory.** Short notes on *why* code is the way it is, recorded by a person or a
+  coding agent and shown in every later report on that code. See [below](#decision-memory).
+- **Who to ask, and who to call.** Reviewers ranked by how much and how recently they changed
+  this code and its callers, plus an ordered escalation path that starts with CODEOWNERS and
+  skips people who have stopped contributing.
+- **A risk score with reasons.** 0 to 100, always with the sentences that produced it.
+- **Recent history.** The commits that touched the code, with fixes and referenced issues marked.
+
+**Targets.** A function or method (`term_len`, `Context.invoke`, `click.core:Context.invoke`),
+a class (it and all its methods), a file, a `path.py:LINE`, your uncommitted changes, or
+everything since a revision. A name that does not resolve returns the closest matches, never a guess.
+
+**Across the repository**
+
+- `blast hotspots`: code where a change travels far and few tests notice.
+- `blast coupling`: file pairs that change together with nothing linking them.
+- `blast find`: functions by description ("wrap help text to terminal width").
+- `blast why`: decisions about a target, decisions matching some words by meaning, or the latest.
+- `blast query`: any read-only Cypher against the graph.
+
+**Ways to use it**
+
+- A terminal report, or bounded JSON with the same shape everywhere.
+- `blast serve`: a local explorer with search, a radial graph and click-through between reports.
+- `blast view`: one report as a single offline HTML file to attach or share.
+- `blast mcp`: seven tools for coding agents over MCP, including recording decisions.
+- `--max-risk` on `impact` and `diff`: a CI check that fails when a change reaches too far.
+
+**Under the hood**
+
+- One Relate file holds code, tests, history, owners and decisions; readers never block each other.
+- Function-level history: each past diff hunk is mapped onto the function it touched in that
+  version of the file, so ownership survives moves and reformatting.
+- Builds atomically, keeps no email addresses, makes no network calls, needs no server.
+
+## How this differs
+
+Each signal on its own exists elsewhere. What is new here is joining them in one graph,
+per function, at the moment of a change, and handing the result to an agent.
+
+- **Behavioural code analysis** (CodeScene and similar) pioneered hotspots, temporal coupling
+  and knowledge maps from git history. They work mostly at file level, as a hosted product.
+  Blast Radius ties the same history to individual functions, joins it with the call graph and
+  the tests, and runs offline from one file.
+- **Test impact analysis** (pytest-testmon, coverage-based test selection) picks tests from
+  coverage recorded at run time. That is more exact, but needs instrumented runs. Blast
+  Radius uses static call paths: no instrumentation, a lower bound on what is affected.
+- **Code graphs for agents** answer "who calls this?". They do not rank the answer, say which
+  callers are untested, or bring in history, owners and recorded reasons.
+- **Architecture decision records** document decisions in prose, apart from the code they
+  govern. Decision memory attaches a reason to the functions it is about and shows it at the
+  moment someone changes them, which is when it matters.
+- **CODEOWNERS** says who must approve a path. The escalation path keeps those owners first,
+  then adds the people who actually changed the function and are still active.
+
 ## Use case
 
 Before changing a function, a careful engineer asks four questions. What calls this? Which
@@ -78,6 +145,8 @@ independent signals, and keeps the evidence for each:
 - **Ownership at function level.** Every historical diff hunk is mapped onto the function it
   touched *in that version of the file*, so "who knows `Context.invoke`" is answered by the
   people who changed `Context.invoke`, not by whoever last reformatted `core.py`.
+- **Intent.** History shows *what* changed; decision memory keeps *why*. A coding agent asked
+  to "simplify" `term_len` sees, before it edits, that it strips ANSI codes on purpose.
 
 It also works on what you have not committed yet: `blast diff` maps your working-tree changes
 onto functions and reports their combined blast radius, and `--max-risk` turns that into a check
@@ -114,7 +183,8 @@ Relate features in use:
 | Graph-derived edges written back with Cypher | `EXERCISES`, `KNOWS`, `fan_in`, `churn` (`ingest.py`) |
 | Existential subqueries | hidden-coupling checks, per target and repository-wide (`impact.py`) |
 | `CALL` subqueries | the store summary on the explorer's front page, in one round trip |
-| Vector index and `SEARCH` | `blast find` and "did you mean" suggestions |
+| Vector index and `SEARCH` | `blast find`, "did you mean" suggestions, and `blast why --search` over decisions |
+| Read-write opens beside read-only ones | decisions are written when the store is free, and wait in the journal when it is not |
 | Parameters everywhere | no query text is ever built from user input |
 
 ## Architecture
@@ -150,6 +220,8 @@ flowchart LR
 | `mcp_server.py` | A small MCP server over stdio with no third-party dependency. |
 | `view.py`, `assets/` | The report page and its radial graph, with styles and scripts inlined so one file works offline. |
 | `serve.py` | `blast serve`: a read-only explorer on loopback, built on the standard library's HTTP server. |
+| `decisions.py` | Decision memory: the journal, writing it into the graph, and reading it back. |
+| `owners.py` | CODEOWNERS rules (gitignore-style patterns, last match wins), read at ingestion. |
 
 ### Data model
 
@@ -174,9 +246,15 @@ flowchart LR
 (:Commit)-[:MODIFIED {lines}]->(:Function | :Class)
 (:Commit)-[:REFERENCES]->(:Issue {number, url})
 (:Person)-[:KNOWS {commits, lines, last_ts}]->(:Function)
+
+(:Owner {handle})-[:OWNS {rule, line}]->(:File)
+(:Decision {id, text, author, ts, commit, embedding: VECTOR<FLOAT32>(256)})
+  -[:ABOUT]->    (:Function | :Class)
+  -[:EXPLAINS]-> (:Commit)
 ```
 
 Authors are keyed by a one-way hash of their email; addresses are never written to the store.
+CODEOWNERS entries given as email addresses are skipped for the same reason.
 
 ### Query design
 
@@ -224,6 +302,11 @@ Recent, focused authors outrank someone who touched the file once a decade ago.
 **Hidden coupling across the repository** uses the same two existential checks over every
 `CO_CHANGES_WITH` pair, keeps the stronger direction, and ignores test files, which change with
 their subject by design.
+
+**Escalation** is an ordered path, at most five steps: owners from CODEOWNERS for the changed
+files; then up to two people who changed this code and have committed anything in the last
+year; if nobody has, the person who knows it best, marked as possibly moved on; then whoever
+knows the most exposed dependent, untested ones first.
 
 **Risk** is a 0–100 score built from the number of dependents, the untested share, whether any
 test reaches the change directly, the share of past changes that were fixes, and hidden
@@ -294,6 +377,27 @@ pipeline can ask for a closer review of far-reaching changes:
 
 Check out with `fetch-depth: 0` so the history signals have something to read.
 
+### Decision memory
+
+```sh
+blast remember term_len -m "Strips ANSI codes before measuring so coloured help wraps correctly."
+blast remember parse normalize --author "Priya" --commit 4e1f2a9 -m "Keys are lower-cased for the payment API (#212)."
+blast why term_len                  # decisions about this code
+blast why --search colour width     # decisions by meaning, across the repository
+```
+
+A decision names the code it is about and says why, in a sentence or two. From then on, every
+report on that code shows it under "Why it is this way" (decisions about direct callers are
+shown too, marked as such) and adds a line to the risk reasons, so nobody undoes a deliberate
+choice without reading it first.
+
+Decisions are saved to a journal next to the store (`blast-radius.decisions.jsonl` for
+`blast-radius.rl`). It is plain JSON Lines: commit it, review it in pull requests, and every
+`blast ingest` replays it into the rebuilt graph. If the store is open in another process when
+you record a decision, it waits in the journal and `blast sync` adds it later; a running
+`blast serve` adds it by itself on the next page load. The click store
+ships with three example decisions, each restating what the source code itself says.
+
 ### From a coding agent
 
 `blast mcp` serves the store over MCP on stdio, read-only. Add it to any MCP client:
@@ -310,7 +414,9 @@ Check out with `fetch-depth: 0` so the history signals have something to read.
 ```
 
 Tools: `blast_radius` (target), `blast_radius_of_diff` (uncommitted or since a revision),
-`find_code`, `hotspots` and `hidden_coupling`. Every list is bounded by `limit` and reports `total` and
+`find_code`, `hotspots`, `hidden_coupling`, `record_decision` and `search_decisions`.
+An agent that makes a deliberate choice can record it with `record_decision`, and the next
+agent to touch that code reads it in its `blast_radius` report. Every list is bounded by `limit` and reports `total` and
 `truncated`. A target that does not resolve returns an error code with candidate ids to retry
 with, never a guess. [`integrations/skill/SKILL.md`](integrations/skill/SKILL.md) is a
 ready-made agent skill describing when to call it.
@@ -333,6 +439,8 @@ dependents   {total, truncated, items[{id, path, lineno, depth, confidence, scor
 tests        {total, truncated, items[{id, path, depth, covers}], command}
 blind_spots  {total, truncated, items[], note}
 co_change    {total, truncated, items[{path, commits, confidence, hidden}]}
+decisions    {total, truncated, items[{id, text, author, ts, commit, about[], direct}]}
+escalation   {total, truncated, items[{step, who, kind, why}]}
 reviewers    {total, truncated, items[{name, score, commits, last_ts, knows[]}]}
 history      {total, truncated, items[{sha, subject, ts, is_fix, author, refs[]}]}
 ```
@@ -346,6 +454,7 @@ of it is [`examples/term_len.html`](examples/term_len.html).
   `pallets/click` at commit `08b803cf32ce` with `--max-commits 5000` (2,190 non-merge
   commits). It holds 1,186 functions, 2,423 call edges, 9,096 test-reach edges,
   5,074 function-level modifications and 257 co-change pairs. `make store` rebuilds it.
+- **`data/click.decisions.jsonl`**: the decision journal for that store.
 - **`examples/`**: text, JSON and HTML output for `term_len`, produced from that store.
 - Your own stores go wherever `--store` or `$BLAST_RADIUS_STORE` points (default
   `./blast-radius.rl`). They are ignored by git.
@@ -367,10 +476,12 @@ make demo       # run the committed store end to end
 make serve      # open the explorer on the committed store
 ```
 
-The tests build a small repository with known history in a temporary directory and check
-parsing, history mining, every report section, the CLI, the MCP server, the HTML view and the
-explorer (including a real HTTP round trip) against it. CI runs them on Linux and macOS with Python 3.10, 3.12 and 3.13, and checks that
-the committed store still opens with the current code.
+The tests build a small repository with known history and a CODEOWNERS file in a temporary
+directory, and check parsing, history mining, every report section, decision memory (including
+a locked store and a rebuild), the CLI, the MCP server, the HTML view and the explorer (over a
+real HTTP connection) against it. CI runs them on Linux and macOS with Python 3.10, 3.12 and
+3.13, and checks that the committed store and its example decisions still open with the
+current code.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 

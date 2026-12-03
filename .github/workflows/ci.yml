@@ -49,3 +49,5 @@ jobs:
       - run: blast --store data/click.rl view term_len -o /tmp/view.html
       - run: blast --store data/click.rl coupling --json > /tmp/coupling.json
       - run: python -c "import json; assert json.load(open('/tmp/coupling.json')), 'no hidden coupling found'"
+      - run: blast --store data/click.rl why term_len --json > /tmp/why.json
+      - run: python -c "import json; assert json.load(open('/tmp/why.json')), 'the example decisions are missing'"

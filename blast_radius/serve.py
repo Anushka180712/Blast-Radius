@@ -10,13 +10,15 @@ from __future__ import annotations
 import html
 import json
 import logging
+import os
+from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, quote, urlsplit
 
 import relate
 
-from . import impact
+from . import decisions, impact
 from .store import Store, StoreError
 from .view import asset, fill, header, render, script_tag
 
@@ -139,6 +141,31 @@ def home_page(db: Store, notice: impact.TargetError | None = None, query: str = 
         parts.append('<p class="empty">No hidden pairs in the history that was read.</p>')
     parts.append("</section></div>")
 
+    notes = decisions.recent(db, limit=4)
+    parts.append('<section class="card c-why"><h2>Why the code is the way it is</h2>')
+    if notes:
+        parts.append(
+            '<p class="sub">The latest recorded decisions. Every report shows the ones about the code it covers.</p>'
+            '<div class="notes">'
+        )
+        for d in notes:
+            about = ", ".join(_short(a) for a in d["about"]) or "code that has since moved"
+            first = d["about"][0] if d["about"] else ""
+            link = f'<a href="{e(_link(first))}">{e(about)}</a>' if first else e(about)
+            parts.append(
+                f'<div class="note"><p>{e(d["text"])}</p><div class="by">{link} · {e(d["author"] or "Unsigned")}, '
+                f"{_date(d['ts'])}</div></div>"
+            )
+        parts.append("</div>")
+    else:
+        parts.append(
+            '<p class="sub">Nothing recorded yet. Note a reason once, and every later report on that code shows it, '
+            "to people and to coding agents.</p>"
+            '<pre class="hint">blast remember term_len -m '
+            '"Strips ANSI codes before measuring so coloured help wraps correctly"</pre>'
+        )
+    parts.append("</section>")
+
     parts.append(
         f"<footer>{e(s['name'])} at {e(s['head'])} · {_num(s['calls'])} call edges · "
         "read-only, served from this machine</footer></main>"
@@ -173,6 +200,10 @@ HERO_ART = (
     '<circle cx="44" cy="268" r="5"/></g>'
     "</svg>"
 )
+
+
+def _date(ts: int) -> str:
+    return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%d %b %Y").lstrip("0")
 
 
 def _crumb(s: dict) -> str:
@@ -252,11 +283,41 @@ class App:
     """Page logic, kept apart from HTTP so it can be tested without a socket."""
 
     def __init__(self, store_path: str, loopback: bool = True):
+        self.store_path = store_path
         self.db = Store(store_path, read_only=True)
         self.meta = self.db.meta()
         self.loopback = loopback
+        self.journal_seen = -1.0  # check on the first request
+
+    def _journal_mtime(self) -> float:
+        try:
+            return os.path.getmtime(decisions.journal_path(self.store_path))
+        except OSError:
+            return 0.0
+
+    def refresh(self) -> None:
+        """Pick up decisions recorded while the page was open.
+
+        ``blast remember`` cannot write to a store this server holds, so the note waits in the
+        journal; here the server lets go of the store for a moment, adds it, and reopens.
+        """
+        mtime = self._journal_mtime()
+        if mtime == self.journal_seen:
+            return
+        self.journal_seen = mtime
+        if not decisions.pending(self.db):
+            return
+        self.db.close()
+        try:
+            added = decisions.sync(self.store_path)["added"]
+            log.info("added %d new decisions from the journal", added)
+        except (StoreError, relate.Error) as exc:
+            log.warning("could not add new decisions yet: %s", exc)
+        finally:
+            self.db = Store(self.store_path, read_only=True)
 
     def home(self) -> str:
+        self.refresh()
         return home_page(self.db)
 
     def radius(self, target: str, depth: str) -> tuple[HTTPStatus, str]:
@@ -265,6 +326,7 @@ class App:
         except ValueError:
             d = 3
         target = target.strip()[:300]
+        self.refresh()
         if not target:
             return HTTPStatus.OK, home_page(self.db)
         try:
