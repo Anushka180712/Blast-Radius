@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 from importlib import resources
 
 from .impact import Target, analyse
@@ -62,12 +63,66 @@ def build_graph(db: Store, report: dict) -> dict:
     return {"nodes": list(nodes.values()), "tests": list(tests.values()), "test_edges": edges, "people": people}
 
 
-def render(db: Store, target: Target, depth: int = 3, limit: int = 40) -> str:
-    report = analyse(db, target, depth=depth, limit=limit)
-    payload = json.dumps({"report": report, "graph": build_graph(db, report)}, separators=(",", ":"))
-    # Neutralise anything that could close the script element early.
-    payload = payload.replace("</", "<\\/").replace("<!--", "<\\!--")
-    template = resources.files("blast_radius").joinpath("assets/view.html").read_text(encoding="utf-8")
-    return template.replace("{{TITLE}}", html.escape(f"{target.label} - blast radius")).replace(
-        "/*{{DATA}}*/null", payload
+MARK_SVG = (
+    '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">'
+    '<circle cx="9" cy="9" r="8" fill="none" stroke="#d9d5cb"/>'
+    '<circle cx="9" cy="9" r="4.5" fill="none" stroke="#b9b3a6"/>'
+    '<circle cx="9" cy="9" r="2" fill="#cf4f1c"/></svg>'
+)
+
+
+def asset(name: str) -> str:
+    return resources.files("blast_radius").joinpath(f"assets/{name}").read_text(encoding="utf-8")
+
+
+def header(live: bool, query: str = "", depth: int = 3) -> str:
+    """The page header. A static page names the store; a served page carries the search box."""
+    if not live:
+        return (
+            f'<header class="top"><div class="mark">{MARK_SVG} Blast Radius</div>'
+            '<div class="crumb" id="crumb"></div></header>'
+        )
+    options = "".join(
+        f'<option value="{d}"{" selected" if d == depth else ""}>{d} {"hop" if d == 1 else "hops"}</option>'
+        for d in range(1, 5)
     )
+    return (
+        f'<header class="top"><a class="mark" href="/">{MARK_SVG} Blast Radius</a>'
+        '<form class="search" action="/radius" method="get" role="search" autocomplete="off">'
+        f'<input type="search" name="target" value="{html.escape(query)}" '
+        'placeholder="Search a function, or path.py:line" '
+        'aria-label="What are you changing?" aria-autocomplete="list" aria-expanded="false" spellcheck="false">'
+        f'<select name="depth" aria-label="How far to follow callers">{options}</select>'
+        '<button type="submit">Show</button><ul class="hints" role="listbox" hidden></ul></form>'
+        '<div class="crumb" id="crumb"></div></header>'
+    )
+
+
+def script_tag(source: str) -> str:
+    return "<script>\n" + source.replace("</", "<\\/") + "</script>"
+
+
+def embed_json(payload: dict) -> str:
+    """JSON that is safe inside a script element: nothing in it can close the element early."""
+    return json.dumps(payload, separators=(",", ":")).replace("</", "<\\/").replace("<!--", "<\\!--")
+
+
+def render(db: Store, target: Target, depth: int = 3, limit: int = 40, live: bool = False) -> str:
+    report = analyse(db, target, depth=depth, limit=limit)
+    payload = embed_json({"report": report, "graph": build_graph(db, report), "live": live})
+    return fill(
+        asset("view.html"),
+        BASE_CSS=asset("base.css"),
+        HEADER=header(live, target.label if target.kind != "diff" else "", depth),
+        SCRIPTS=script_tag(asset("search.js")) if live else "",
+        TITLE=html.escape(f"{target.label} - blast radius"),
+        DATA=payload,
+    )
+
+
+_SLOT = re.compile(r"/\*\{\{(\w+)\}\}\*/null|\{\{(\w+)\}\}")
+
+
+def fill(template: str, **values: str) -> str:
+    """Substitute ``{{NAME}}`` slots in one pass, so inserted text is never scanned for more slots."""
+    return _SLOT.sub(lambda m: values[m.group(1) or m.group(2)], template)

@@ -5,34 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <title>{{TITLE}}</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 18 18%27%3E%3Ccircle cx=%279%27 cy=%279%27 r=%278%27 fill=%27none%27 stroke=%27%23d9d5cb%27/%3E%3Ccircle cx=%279%27 cy=%279%27 r=%273%27 fill=%27%23cf4f1c%27/%3E%3C/svg%3E">
 <style>
-  :root {
-    --bg: #faf9f6;
-    --surface: #ffffff;
-    --ink: #1f2124;
-    --soft: #4a4d52;
-    --muted: #8a8d92;
-    --rule: #ebe8e1;
-    --rule-strong: #d9d5cb;
-    --accent: #cf4f1c;
-    --accent-wash: #fbeee7;
-    --amber: #b57614;
-    --green: #2f7a4b;
-    --test: #7d8b39;
-    --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-    --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; }
-  body { background: var(--bg); color: var(--ink); font: 14px/1.55 var(--sans); -webkit-font-smoothing: antialiased; }
-  button { font: inherit; color: inherit; }
-
-  .top { display: flex; align-items: center; justify-content: space-between; height: 56px; padding: 0 28px;
-         border-bottom: 1px solid var(--rule); background: var(--surface); }
-  .mark { display: flex; align-items: center; gap: 10px; font-weight: 600; letter-spacing: -.01em; }
-  .mark svg { display: block; }
-  .crumb { color: var(--muted); font: 12.5px var(--mono); }
-
+{{BASE_CSS}}
   .layout { display: grid; grid-template-columns: minmax(360px, 440px) 1fr; height: calc(100% - 56px); }
   .report { overflow-y: auto; padding: 32px 32px 64px; border-right: 1px solid var(--rule); background: var(--surface); }
   .eyebrow { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
@@ -102,6 +77,9 @@
   .card b { font: 600 12.5px var(--mono); word-break: break-all; }
   .card .path { font: 12px var(--mono); color: var(--muted); margin-top: 2px; word-break: break-all; }
   .card .line { margin-top: 8px; color: var(--soft); }
+  .card .open { display: inline-block; margin-top: 10px; font-weight: 500; color: var(--accent); }
+  .card .open:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .item a.name:hover { color: var(--accent); }
   .card .chain { margin-top: 6px; font: 11.5px/1.6 var(--mono); color: var(--muted); }
 
   .ring { fill: none; stroke: var(--rule); }
@@ -132,13 +110,7 @@
 </style>
 </head>
 <body>
-<header class="top">
-  <div class="mark">
-    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="8" fill="none" stroke="#d9d5cb"/><circle cx="9" cy="9" r="4.5" fill="none" stroke="#b9b3a6"/><circle cx="9" cy="9" r="2" fill="#cf4f1c"/></svg>
-    Blast Radius
-  </div>
-  <div class="crumb" id="crumb"></div>
-</header>
+{{HEADER}}
 <div class="layout">
   <main class="report" id="report"></main>
   <section class="canvas tests-off" id="canvas">
@@ -163,7 +135,7 @@
 <script>
 (() => {
   "use strict";
-  const { report, graph } = JSON.parse(document.getElementById("data").textContent);
+  const { report, graph, live } = JSON.parse(document.getElementById("data").textContent);
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const short = (id) => id.slice(id.indexOf(":") + 1);
@@ -173,7 +145,10 @@
 
   // ---------------------------------------------------------------- report
   const r = report, t = r.target, risk = r.risk;
-  $("#crumb").textContent = `${r.repo.name} · ${r.repo.head}`;
+  const crumb = $("#crumb");
+  if (crumb) crumb.textContent = `${r.repo.name} · ${r.repo.head}`;
+  // Served by `blast serve`: every function links to its own blast radius.
+  const href = (id) => `/radius?target=${encodeURIComponent(id)}`;
   const first = t.changed.items[0];
   const where = t.kind === "function" && first
     ? `${first.path}:${first.lineno}`
@@ -188,7 +163,10 @@
     return `<ul class="list" data-list="${key}">${rows}</ul>${more}`;
   };
   const count = (b) => b.truncated ? `${b.items.length} of ${b.total}` : `${b.total}`;
-  const fnRow = (id, meta) => `<li class="item" data-id="${esc(id)}"><span class="name" title="${esc(id)}">${esc(short(id))}</span><span class="meta">${meta}</span></li>`;
+  const fnName = (id) => live
+    ? `<a class="name link" href="${esc(href(id))}" title="Open the blast radius of ${esc(id)}">${esc(short(id))}</a>`
+    : `<span class="name" title="${esc(id)}">${esc(short(id))}</span>`;
+  const fnRow = (id, meta) => `<li class="item" data-id="${esc(id)}">${fnName(id)}<span class="meta">${meta}</span></li>`;
 
   let html = `<div class="eyebrow">${eyebrow}</div><h1 class="title">${esc(t.kind === "function" ? short(t.query) : t.query)}</h1><div class="loc">${esc(where)}</div>`;
   html += `<div class="risk"><div class="risk-head"><span class="risk-score">${risk.score}<small>/100</small></span>`
@@ -356,6 +334,8 @@
     g.addEventListener("mouseleave", () => (pinned ? focus(pinned) : unfocus()));
     g.addEventListener("focus", () => focus(n.id));
     g.addEventListener("click", (ev) => { ev.stopPropagation(); pinned = n.id; focus(n.id); });
+    if (live && n.kind !== "target") g.addEventListener("dblclick", () => { location.href = href(n.id); });
+    g.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && live && n.kind !== "target") location.href = href(n.id); });
     els.set(n.id, g);
   });
 
@@ -398,6 +378,7 @@
       const direct = testEdges.filter((e) => e.source === id).length;
       lines.push(`<div class="line">Calls ${plural(direct, "function", "functions")} in this view directly.</div>`);
     }
+    if (live && n.kind !== "target") lines.push(`<a class="open" href="${esc(href(n.id))}">Open its blast radius</a>`);
     card.innerHTML = lines.join("");
     card.style.display = "block";
   }
@@ -464,5 +445,6 @@
   window.addEventListener("pointerup", () => { drag = null; svg.classList.remove("dragging"); });
 })();
 </script>
+{{SCRIPTS}}
 </body>
 </html>

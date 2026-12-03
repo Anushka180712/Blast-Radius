@@ -1,0 +1,271 @@
+"""``blast serve``: browse a store in a local web page.
+
+The server opens the store read-only, binds to loopback by default and renders every
+page on the server, so the pages work with scripts off and nothing is fetched from
+the network. It is meant for one person on their own machine, not for the internet.
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import logging
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import parse_qs, quote, urlsplit
+
+import relate
+
+from . import impact
+from .store import Store, StoreError
+from .view import asset, fill, header, render, script_tag
+
+log = logging.getLogger(__name__)
+
+EXAMPLES = ("term_len", "Context.invoke", "src/click/parser.py")
+
+SECURITY_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+        "connect-src 'self'; img-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+}
+LOOPBACK = {"127.0.0.1", "localhost", "::1", "[::1]"}
+
+
+def _link(target: str) -> str:
+    return "/radius?target=" + quote(target, safe="")
+
+
+def _short(node_id: str) -> str:
+    return node_id.split(":", 1)[-1]
+
+
+def _num(n: int) -> str:
+    return f"{n:,}"
+
+
+def home_page(db: Store, notice: impact.TargetError | None = None, query: str = "") -> str:
+    s = impact.summary(db)
+    e = html.escape
+    present = [x for x in EXAMPLES if _resolves(db, x)] or [h["id"] for h in impact.hotspots(db, limit=3)]
+
+    parts: list[str] = []
+    if notice is not None:
+        parts.append(f'<div class="notice" role="alert"><b>{e(notice.message[:1].upper() + notice.message[1:])}.</b>')
+        cands = [c.get("id") or c.get("path") for c in notice.candidates if c.get("id") or c.get("path")]
+        if cands:
+            parts.append(" Did you mean one of these?<ul>")
+            parts += [f'<li><a href="{e(_link(c))}">{e(_short(c))}</a></li>' for c in cands]
+            parts.append("</ul>")
+        parts.append("</div>")
+
+    parts += [
+        '<section class="lede"><h1>What will this change touch?</h1>',
+        f"<p>Pick something in <b>{e(s['name'])}</b> you are about to change. You get the code that depends on it, "
+        "the tests that reach it, the callers no test reaches, the files that quietly change with it, and the "
+        "people who know it best. Search by name, <code>Class.method</code> or <code>path.py:line</code>.</p>",
+        '<div class="tries"><span>Try</span>',
+        *(f'<a href="{e(_link(x))}">{e(_short(x))}</a>' for x in present),
+        "</div></section>",
+    ]
+
+    stats = [
+        (s["functions"], "functions", False),
+        (s["tests"], "tests", False),
+        (s["commits"], "commits read", False),
+        (s["people"], "people", False),
+        (s["untested_called"], "called, never tested", s["untested_called"] > 0),
+    ]
+    parts.append('<div class="stats">')
+    parts += [
+        f'<div class="stat{" alert" if alert else ""}"><b>{_num(n)}</b><span>{label}</span></div>'
+        for n, label, alert in stats
+    ]
+    parts.append("</div>")
+
+    hot = impact.hotspots(db, limit=12)
+    parts.append(
+        '<div class="cols"><section><h2>Where a change travels furthest</h2>'
+        '<p class="sub">Many callers, frequent edits, few tests. Good places to look before a refactor.</p>'
+    )
+    if hot:
+        parts.append(
+            '<table><thead><tr><th scope="col">Function</th><th scope="col">Callers</th>'
+            '<th scope="col">Changes</th><th scope="col">Tests</th></tr></thead><tbody>'
+        )
+        for h in hot:
+            tests = '<span class="zero">0</span>' if h["test_count"] == 0 else str(h["test_count"])
+            where = f"{h['path']}:{h['lineno']}"
+            parts.append(
+                f'<tr><td><a href="{e(_link(h["id"]))}" title="{e(where)}">{e(_short(h["id"]))}</a></td>'
+                f"<td>{h['fan_in']}</td><td>{h['churn']}</td><td>{tests}</td></tr>"
+            )
+        parts.append("</tbody></table>")
+    else:
+        parts.append('<p class="empty">Nothing stands out.</p>')
+    parts.append("</section>")
+
+    pairs = impact.hidden_coupling(db, limit=10)
+    parts.append(
+        "<section><h2>Changes together, nothing links them</h2>"
+        '<p class="sub">Files that share commits but no import or call. Reading the code will not show this.</p>'
+    )
+    if pairs:
+        parts.append(
+            '<table><thead><tr><th scope="col">Files</th><th scope="col">Commits</th>'
+            '<th scope="col">Together</th></tr></thead><tbody>'
+        )
+        for p in pairs:
+            parts.append(
+                f'<tr><td><span class="pair" title="{e(p["a"])} and {e(p["b"])}">{e(p["a"])}'
+                f'<br><span class="with">{e(p["b"])}</span></span></td>'
+                f"<td>{p['commits']}</td><td>{round(p['confidence'] * 100)}%</td></tr>"
+            )
+        parts.append("</tbody></table>")
+    else:
+        parts.append('<p class="empty">No hidden pairs in the history that was read.</p>')
+    parts.append("</section></div>")
+
+    parts.append(
+        f"<footer>{e(s['name'])} at {e(s['head'])} · {_num(s['calls'])} call edges · "
+        "read-only, served from this machine</footer>"
+    )
+    return fill(
+        asset("home.html"),
+        TITLE=e(f"{s['name']} - blast radius"),
+        BASE_CSS=asset("base.css"),
+        HEADER=header(True, query).replace('<div class="crumb" id="crumb"></div>', _crumb(s)),
+        BODY="\n".join(parts),
+        SCRIPTS=script_tag(asset("search.js")),
+    )
+
+
+def _crumb(s: dict) -> str:
+    return f'<div class="crumb">{html.escape(s["name"])} · {html.escape(s["head"])}</div>'
+
+
+def _hostname(value: str) -> str:
+    """``localhost:8765`` -> ``localhost``; ``[::1]:8765`` -> ``[::1]``."""
+    value = value.strip().lower()
+    if value.startswith("["):
+        return value[: value.find("]") + 1]
+    return value.rsplit(":", 1)[0]
+
+
+def _resolves(db: Store, query: str) -> bool:
+    try:
+        impact.resolve(db, query)
+    except impact.TargetError:
+        return False
+    return True
+
+
+class _Handler(BaseHTTPRequestHandler):
+    server_version = "blast-radius"
+    sys_version = ""
+    app: App
+
+    def do_GET(self) -> None:
+        if not self._host_allowed():
+            self._send(HTTPStatus.FORBIDDEN, "text/plain", b"unexpected Host header\n")
+            return
+        url = urlsplit(self.path)
+        q = {k: v[0] for k, v in parse_qs(url.query).items()}
+        try:
+            if url.path == "/":
+                self._html(self.app.home())
+            elif url.path == "/radius":
+                status, page = self.app.radius(q.get("target", ""), q.get("depth", "3"))
+                self._html(page, status)
+            elif url.path == "/api/suggest":
+                self._json(self.app.suggest(q.get("q", "")))
+            elif url.path == "/healthz":
+                self._send(HTTPStatus.OK, "text/plain", b"ok\n")
+            else:
+                self._send(HTTPStatus.NOT_FOUND, "text/plain", b"not found\n")
+        except (StoreError, relate.Error) as exc:
+            log.error("could not answer %s: %s", url.path, exc)
+            self._send(HTTPStatus.INTERNAL_SERVER_ERROR, "text/plain", f"store error: {exc}\n".encode())
+
+    def _host_allowed(self) -> bool:
+        # Refuse requests that reach a loopback server under a foreign name (DNS rebinding).
+        if not self.app.loopback:
+            return True
+        host = _hostname(self.headers.get("Host") or "")
+        return host in LOOPBACK
+
+    def _html(self, page: str, status: HTTPStatus = HTTPStatus.OK) -> None:
+        self._send(status, "text/html; charset=utf-8", page.encode("utf-8"))
+
+    def _json(self, payload) -> None:
+        self._send(HTTPStatus.OK, "application/json", json.dumps(payload).encode("utf-8"))
+
+    def _send(self, status: HTTPStatus, ctype: str, body: bytes) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        for k, v in SECURITY_HEADERS.items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, fmt: str, *args) -> None:
+        log.info("%s %s", self.command, self.path)
+
+
+class App:
+    """Page logic, kept apart from HTTP so it can be tested without a socket."""
+
+    def __init__(self, store_path: str, loopback: bool = True):
+        self.db = Store(store_path, read_only=True)
+        self.meta = self.db.meta()
+        self.loopback = loopback
+
+    def home(self) -> str:
+        return home_page(self.db)
+
+    def radius(self, target: str, depth: str) -> tuple[HTTPStatus, str]:
+        try:
+            d = max(1, min(int(depth), 4))
+        except ValueError:
+            d = 3
+        target = target.strip()[:300]
+        if not target:
+            return HTTPStatus.OK, home_page(self.db)
+        try:
+            return HTTPStatus.OK, render(self.db, impact.resolve(self.db, target), depth=d, live=True)
+        except impact.TargetError as exc:
+            return HTTPStatus.NOT_FOUND, home_page(self.db, notice=exc, query=target)
+
+    def suggest(self, prefix: str) -> list[dict]:
+        return impact.suggest(self.db, prefix[:100])
+
+    def close(self) -> None:
+        self.db.close()
+
+
+def serve(store_path: str, host: str = "127.0.0.1", port: int = 8765, open_browser: bool = False) -> None:
+    # Relate connections belong to the thread that opened them, so requests are answered one
+    # at a time on this thread. Each report takes a fraction of a second; that is plenty for one reader.
+    app = App(store_path, loopback=host in LOOPBACK)
+    handler = type("Handler", (_Handler,), {"app": app})
+    httpd = HTTPServer((host, port), handler)
+    shown = "localhost" if host in ("127.0.0.1", "::1") else host
+    url = f"http://{shown}:{httpd.server_address[1]}/"
+    print(f"Serving {app.meta['name']} from {store_path} at {url}")
+    print("Press Ctrl+C to stop.")
+    if open_browser:
+        import webbrowser
+
+        webbrowser.open(url)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopped.")
+    finally:
+        httpd.server_close()
+        app.close()
