@@ -89,3 +89,20 @@ def test_record_decision_round_trip(scratch_store, repo):
         assert is_error and data["error"] == "bad_request"
     finally:
         server.db.close()
+
+
+def test_record_test_failures(scratch_store, repo, tmp_path):
+    import shutil
+
+    work = tmp_path / "work"
+    shutil.copytree(repo, work)
+    core = work / "src/shop/core.py"
+    core.write_text(core.read_text().replace("k.lower()", "k.upper()"))
+    server = Server(scratch_store, repo=str(work))
+    try:
+        is_error, data = call(server, "record_test_failures", failed=["tests/test_api.py::test_handle", "nope"])
+        assert not is_error and data["failed"] == 1 and data["unknown"] == ["nope"]
+        is_error, data = call(server, "blast_radius", target="normalize")
+        assert data["tests"]["items"][0]["broke_before"] == 1
+    finally:
+        server.db.close()

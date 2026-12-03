@@ -72,6 +72,10 @@
   .item.active .name { color: var(--accent); }
   .tag { font-size: 11px; font-weight: 500; color: var(--accent-ink); background: var(--accent-wash); padding: 1px 7px; border-radius: 10px; }
   .tag.co { color: var(--plum); background: var(--plum-wash); }
+  .tag.warn { color: var(--amber); background: var(--amber-wash); }
+  .learned { margin: 0 0 10px; font-size: 12.5px; color: var(--soft); }
+  .learned code { font: 12px var(--mono); color: var(--accent-ink); }
+  .learned small { color: var(--muted); }
   .hop { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
   .tc { color: var(--sage); }
   .item .who { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -235,11 +239,16 @@
   }
 
   html += `<section class="block b-dep"><h2><span>Depends on it</span> <small>${count(r.dependents)}</small></h2>`
-        + list("dependents", r.dependents.items, (d) => fnRow(d.id, d.test_count
+        + list("dependents", r.dependents.items, (d) => fnRow(d.id, (d.broke_before ? `<span class="tag warn">broke before</span> ` : "") + (d.test_count
             ? `<i class="hop" style="background:var(--hop${Math.min(d.depth, 3)})"></i>${d.depth === 1 ? "direct" : d.depth + " hops"} · <span class="tc">${plural(d.test_count, "test", "tests")}</span>`
-            : `<span class="tag">untested</span>`), "Nothing calls this code.") + `</section>`;
+            : `<span class="tag">untested</span>`)), "Nothing calls this code.") + `</section>`;
 
   html += `<section class="block b-test"><h2><span>Tests to run</span> <small>${count(r.tests)}</small></h2>`;
+  const learned = r.tests.items.filter((x) => x.broke_before);
+  if (learned.length) {
+    html += `<p class="learned">Failed before when this code changed, so they run first: `
+          + learned.map((x) => `<code>${esc(short(x.id))}</code> <small>${x.broke_before}×</small>`).join(", ") + `</p>`;
+  }
   html += r.tests.command
     ? `<div class="cmd"><code>${esc(r.tests.command)}</code><button class="copy" id="copy" type="button">Copy command</button></div>`
     : `<p class="note">No test reaches this code through the call graph.</p>`;

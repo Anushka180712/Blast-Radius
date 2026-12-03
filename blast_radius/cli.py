@@ -137,7 +137,41 @@ def cmd_sync(args: argparse.Namespace) -> int:
     if args.json:
         _dump(result)
     else:
-        print(f"{result['added']} new of {result['entries']} decisions in {result['journal']}")
+        print(f"added {result['added']} decisions and {result['breakages']} breakages from the journals")
+    return 0
+
+
+def cmd_learn(args: argparse.Namespace) -> int:
+    from . import breaks
+
+    path = _store_path(args)
+    names = list(args.failed or [])
+    if args.junit:
+        names += breaks.failures_from_junit(args.junit)
+    if not names:
+        print("no failing tests given; nothing to learn")
+        return 0
+    with Store(path) as db:
+        changed = resolve_diff(db, args.repo, args.rev).ids
+        failed, unknown = breaks.resolve_tests(db, names)
+    for name in unknown:
+        log.warning("%s is not a test the store knows; skipped", name)
+    result = breaks.record(path, changed, failed, rev=args.rev or "")
+    if args.json:
+        _dump({**result, "unknown": unknown})
+    else:
+        tail = "" if result["in_graph"] else " (saved to the journal; the store is open elsewhere)"
+        print(f"learned: changes to {result['changed']} functions broke {result['failed']} tests{tail}")
+    return 0
+
+
+def cmd_fragile(args: argparse.Namespace) -> int:
+    from . import breaks
+
+    with Store(_store_path(args)) as db:
+        db.meta()
+        rows = breaks.fragile(db, limit=args.limit)
+    _emit(args, rows, render.fragile_text)
     return 0
 
 
@@ -256,7 +290,20 @@ def build_parser() -> argparse.ArgumentParser:
     common(sp)
     sp.set_defaults(func=cmd_why)
 
-    sp = sub.add_parser("sync", help="bring decisions from the journal into the store")
+    sp = sub.add_parser("learn", help="record which tests failed after the current changes")
+    sp.add_argument("rev", nargs="?", help="the changes are the work tree against this revision (default: uncommitted)")
+    sp.add_argument("--junit", metavar="FILE", help="a JUnit XML report, e.g. from pytest --junitxml")
+    sp.add_argument("--failed", nargs="+", metavar="TEST", help="failing tests as pytest node ids")
+    sp.add_argument("--repo", default=".", help="repository the store was built from (default: .)")
+    common(sp)
+    sp.set_defaults(func=cmd_learn)
+
+    sp = sub.add_parser("fragile", help="list code whose changes have broken the most tests")
+    sp.add_argument("--limit", type=int, default=15)
+    common(sp)
+    sp.set_defaults(func=cmd_fragile)
+
+    sp = sub.add_parser("sync", help="bring decisions and breakages from the journals into the store")
     common(sp)
     sp.set_defaults(func=cmd_sync)
 

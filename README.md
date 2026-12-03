@@ -54,6 +54,9 @@ Depends on it (22)  showing 5 of 22
 - **Who to ask, and who to call.** Reviewers ranked by how much and how recently they changed
   this code and its callers, plus an ordered escalation path that starts with CODEOWNERS and
   skips people who have stopped contributing.
+- **Learning from breakage.** When tests fail after a change, `blast learn` records which
+  changed functions broke which tests. Later reports on that code run those tests first, lift
+  the callers they cover, and say so in the risk reasons. See [below](#learning-from-breakage).
 - **A risk score with reasons.** 0 to 100, always with the sentences that produced it.
 - **Recent history.** The commits that touched the code, with fixes and referenced issues marked.
 
@@ -66,6 +69,7 @@ everything since a revision. A name that does not resolve returns the closest ma
 - `blast hotspots`: code where a change travels far and few tests notice.
 - `blast coupling`: file pairs that change together with nothing linking them.
 - `blast find`: functions by description ("wrap help text to terminal width").
+- `blast fragile`: code whose changes have broken the most tests.
 - `blast why`: decisions about a target, decisions matching some words by meaning, or the latest.
 - `blast query`: any read-only Cypher against the graph.
 
@@ -74,7 +78,7 @@ everything since a revision. A name that does not resolve returns the closest ma
 - A terminal report, or bounded JSON with the same shape everywhere.
 - `blast serve`: a local explorer with search, a radial graph and click-through between reports.
 - `blast view`: one report as a single offline HTML file to attach or share.
-- `blast mcp`: seven tools for coding agents over MCP, including recording decisions.
+- `blast mcp`: eight tools for coding agents over MCP, including recording decisions.
 - `--max-risk` on `impact` and `diff`: a CI check that fails when a change reaches too far.
 
 **Under the hood**
@@ -221,6 +225,8 @@ flowchart LR
 | `view.py`, `assets/` | The report page and its radial graph, with styles and scripts inlined so one file works offline. |
 | `serve.py` | `blast serve`: a read-only explorer on loopback, built on the standard library's HTTP server. |
 | `decisions.py` | Decision memory: the journal, writing it into the graph, and reading it back. |
+| `breaks.py` | Learning from breakage: JUnit and node-id parsing, `BROKE` edges, and how they rank reports. |
+| `journal.py` | The JSON Lines journals beside a store, and short, retried write access to it. |
 | `owners.py` | CODEOWNERS rules (gitignore-style patterns, last match wins), read at ingestion. |
 
 ### Data model
@@ -247,6 +253,7 @@ flowchart LR
 (:Commit)-[:REFERENCES]->(:Issue {number, url})
 (:Person)-[:KNOWS {commits, lines, last_ts}]->(:Function)
 
+(:Function)-[:BROKE {times, last_ts}]->(:Function {is_test: true})
 (:Owner {handle})-[:OWNS {rule, line}]->(:File)
 (:Decision {id, text, author, ts, commit, embedding: VECTOR<FLOAT32>(256)})
   -[:ABOUT]->    (:Function | :Class)
@@ -398,6 +405,21 @@ you record a decision, it waits in the journal and `blast sync` adds it later; a
 `blast serve` adds it by itself on the next page load. The click store
 ships with three example decisions, each restating what the source code itself says.
 
+### Learning from breakage
+
+```sh
+pytest --junitxml=report.xml        # tests fail after your change
+blast learn --junit report.xml      # or: blast learn --failed tests/test_x.py::test_y
+blast fragile                       # code whose changes have broken the most tests
+```
+
+`learn` maps your uncommitted changes (or changes since a revision) onto functions, maps the
+failing tests onto test functions, and adds `(:Function)-[:BROKE {times, last_ts}]->(:Function)`
+for each pair. From then on, a report on that code lists those tests first in the `pytest`
+command, even when no call path reaches them, raises the score of every dependent those tests
+cover, and adds a risk reason. Breakages go to `name.breaks.jsonl` next to the store and are
+replayed on rebuilds, like decisions. Agents report failures with the `record_test_failures` tool.
+
 ### From a coding agent
 
 `blast mcp` serves the store over MCP on stdio, read-only. Add it to any MCP client:
@@ -414,7 +436,8 @@ ships with three example decisions, each restating what the source code itself s
 ```
 
 Tools: `blast_radius` (target), `blast_radius_of_diff` (uncommitted or since a revision),
-`find_code`, `hotspots`, `hidden_coupling`, `record_decision` and `search_decisions`.
+`find_code`, `hotspots`, `hidden_coupling`, `record_decision`, `search_decisions` and
+`record_test_failures`.
 An agent that makes a deliberate choice can record it with `record_decision`, and the next
 agent to touch that code reads it in its `blast_radius` report. Every list is bounded by `limit` and reports `total` and
 `truncated`. A target that does not resolve returns an error code with candidate ids to retry

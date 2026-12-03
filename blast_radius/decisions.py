@@ -21,16 +21,13 @@ ingest``) brings it into the graph.
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
-import os
 import time
 from dataclasses import asdict, dataclass, field
 
-import relate
-
+from . import journal
 from .embed import DIM, embed
-from .store import Store, StoreError
+from .store import Store
 
 log = logging.getLogger(__name__)
 
@@ -69,39 +66,30 @@ class Decision:
 
 def journal_path(store_path: str) -> str:
     """``data/click.rl`` keeps its decisions in ``data/click.decisions.jsonl``."""
-    base = store_path[: -len(".rl")] if store_path.endswith(".rl") else store_path
-    return base + ".decisions.jsonl"
+    return journal.path_for(store_path, "decisions")
 
 
 def read_journal(path: str) -> list[Decision]:
-    if not os.path.exists(path):
-        return []
     out: list[Decision] = []
-    with open(path, encoding="utf-8") as fh:
-        for n, line in enumerate(fh, 1):
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                raw = json.loads(line)
-                out.append(
-                    Decision(
-                        text=raw["text"],
-                        targets=list(raw["targets"]),
-                        author=raw.get("author", ""),
-                        commit=raw.get("commit", ""),
-                        ts=int(raw["ts"]),
-                        id=raw.get("id", ""),
-                    )
+    for raw in journal.read(path):
+        try:
+            out.append(
+                Decision(
+                    text=raw["text"],
+                    targets=list(raw["targets"]),
+                    author=raw.get("author", ""),
+                    commit=raw.get("commit", ""),
+                    ts=int(raw["ts"]),
+                    id=raw.get("id", ""),
                 )
-            except (ValueError, KeyError, TypeError) as exc:
-                log.warning("%s line %d is not a valid decision and was skipped: %s", path, n, exc)
+            )
+        except (ValueError, KeyError, TypeError) as exc:
+            log.warning("skipped a decision in %s: %s", path, exc)
     return out
 
 
 def append_journal(path: str, decision: Decision) -> None:
-    with open(path, "a", encoding="utf-8") as fh:
-        fh.write(json.dumps(asdict(decision), ensure_ascii=False, sort_keys=True) + "\n")
+    journal.append(path, asdict(decision))
 
 
 def write_to_graph(db: Store, decisions: list[Decision]) -> int:
@@ -159,34 +147,33 @@ def record(store_path: str, decision: Decision) -> dict:
     """Save a decision to the journal, then to the graph if the store can be written now."""
     append_journal(journal_path(store_path), decision)
     try:
-        with Store(store_path, read_only=False) as db:
-            db.meta()
+        with journal.writable(store_path) as db:
             write_to_graph(db, [decision])
         in_graph = True
-    except (StoreError, relate.OperationalError) as exc:
-        if "locked" not in str(exc):
-            raise
+    except journal.StoreBusy:
         log.info("the store is open elsewhere; %s waits in the journal", decision.id)
         in_graph = False
     return {"id": decision.id, "journal": journal_path(store_path), "in_graph": in_graph}
 
 
 def sync(store_path: str) -> dict:
-    """Bring every journal entry into the graph."""
+    """Bring every journal entry (decisions and breakages) into the graph."""
+    from . import breaks
+
     entries = read_journal(journal_path(store_path))
-    with Store(store_path, read_only=False) as db:
-        db.meta()
+    with journal.writable(store_path) as db:
         added = write_to_graph(db, entries)
-    return {"journal": journal_path(store_path), "entries": len(entries), "added": added}
+        learned = breaks.sync(db, store_path)
+    return {"journal": journal_path(store_path), "entries": len(entries), "added": added, "breakages": learned}
 
 
 def pending(db: Store) -> int:
-    """How many journal entries the graph has not seen yet."""
+    """How many journal entries (decisions and breakages) the graph has not seen yet."""
+    from . import breaks
+
     entries = read_journal(journal_path(db.path))
-    if not entries:
-        return 0
-    have = {r["id"] for r in db.rows("MATCH (d:Decision) RETURN d.id AS id")}
-    return sum(1 for d in entries if d.id not in have)
+    have = {r["id"] for r in db.rows("MATCH (d:Decision) RETURN d.id AS id")} if entries else set()
+    return sum(1 for d in entries if d.id not in have) + breaks.pending(db)
 
 
 def about(db: Store, ids: list[str], neighbours: list[str] | None = None) -> list[dict]:

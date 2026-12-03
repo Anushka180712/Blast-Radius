@@ -11,7 +11,7 @@ from collections import Counter
 from collections.abc import Iterable
 from itertools import combinations
 
-from . import decisions, gitlog, owners
+from . import breaks, decisions, gitlog, journal, owners
 from .embed import DIM, embed, function_text
 from .pyparse import Resolver, parse_tree
 from .store import SCHEMA_VERSION, Store
@@ -80,6 +80,7 @@ def ingest(repo: str, store_path: str, max_commits: int = 2000) -> dict:
     try:
         stats = _build(tmp, repo, modules, classes, funcs, calls, instantiates, resolver, commits, head)
         stats["Decision"] = _replay_decisions(tmp, store_path)
+        stats["breakages"] = _replay_breaks(tmp, store_path)
     except BaseException:
         _remove(tmp)
         raise
@@ -100,6 +101,14 @@ def _replay_decisions(tmp: str, store_path: str) -> int:
         added = decisions.write_to_graph(db, entries)
     log.info("replayed %d decisions from %s", added, decisions.journal_path(store_path))
     return added
+
+
+def _replay_breaks(tmp: str, store_path: str) -> int:
+    entries = journal.read(breaks.journal_path(store_path))
+    if not entries:
+        return 0
+    with Store(tmp, read_only=False) as db:
+        return breaks.write_to_graph(db, entries)
 
 
 def _write_owners(db: Store, repo: str, modules) -> None:

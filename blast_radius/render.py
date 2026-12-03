@@ -80,6 +80,8 @@ def impact_text(r: dict, s: Style) -> str:
     for d in dep["items"]:
         n = d["test_count"]
         tests = s.red("untested") if n == 0 else s.dim(f"{n} test" if n == 1 else f"{n} tests")
+        if d.get("broke_before"):
+            tests += "  " + s.yellow("tests here broke before")
         hop = "direct" if d["depth"] == 1 else f"{d['depth']} hops"
         out.append(f"  {_short(d['id']).ljust(width)}  {s.dim(hop.ljust(7))} {tests}")
         if d["depth"] > 1:
@@ -94,6 +96,10 @@ def impact_text(r: dict, s: Style) -> str:
 
     tests = r["tests"]
     out += _section(s, "Tests to run", tests)
+    learned = [t for t in tests["items"] if t.get("broke_before")]
+    if learned:
+        out.append("  " + s.yellow("broke before when this code changed:"))
+        out += [f"    {_short(t['id'])}  {s.dim(str(t['broke_before']) + 'x')}" for t in learned]
     if tests["command"]:
         out.append(f"  {tests['command']}")
     else:
@@ -187,6 +193,17 @@ def coupling_text(rows: list[dict], s: Style) -> str:
         detail = s.dim("{} shared commits, {}%".format(r["commits"], round(r["confidence"] * 100)))
         lines.append(f"{r['a'].ljust(wa)}  {r['b'].ljust(wb)}  {detail}\n")
     return "".join(lines)
+
+
+def fragile_text(rows: list[dict], s: Style) -> str:
+    if not rows:
+        return "no breakages recorded yet; see `blast learn`\n"
+    w = max(len(_short(r["id"])) for r in rows)
+    return "".join(
+        f"{_short(r['id']).ljust(w)}  {s.red(str(r['breaks']) + ' breaks')}  "
+        f"{s.dim('{} tests, last {}'.format(r['tests'], _date(r['last_ts'])))}\n"
+        for r in rows
+    )
 
 
 def error_text(err: dict, s: Style) -> str:

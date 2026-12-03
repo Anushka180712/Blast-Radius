@@ -10,7 +10,6 @@ from __future__ import annotations
 import html
 import json
 import logging
-import os
 from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -18,7 +17,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 import relate
 
-from . import decisions, impact
+from . import decisions, impact, journal
 from .store import Store, StoreError
 from .view import asset, fill, header, render, script_tag
 
@@ -290,10 +289,7 @@ class App:
         self.journal_seen = -1.0  # check on the first request
 
     def _journal_mtime(self) -> float:
-        try:
-            return os.path.getmtime(decisions.journal_path(self.store_path))
-        except OSError:
-            return 0.0
+        return max(journal.mtime(journal.path_for(self.store_path, k)) for k in ("decisions", "breaks"))
 
     def refresh(self) -> None:
         """Pick up decisions recorded while the page was open.

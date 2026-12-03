@@ -18,6 +18,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from . import breaks as breakage
 from . import decisions as decision_memory
 from .embed import embed
 from .store import VECTOR_INDEX, Store
@@ -179,6 +180,7 @@ def analyse(db: Store, target: Target, depth: int = 3, limit: int = 15) -> dict[
         {"ids": fn_seeds},
     )
     dependents = _dependents(db, fn_seeds, class_seeds, depth)
+    _learned_from_breakage(db, fn_seeds, dependents)
     tests = _tests(db, fn_seeds)
     blind = [d for d in dependents if d["test_count"] == 0]
     untested_changed = [c for c in changed if not c["test_count"]]
@@ -189,6 +191,7 @@ def analyse(db: Store, target: Target, depth: int = 3, limit: int = 15) -> dict[
     notes = decision_memory.about(db, seeds, direct_callers)
     escalation = _escalation(db, fn_seeds, sorted({c["path"] for c in changed}), dependents, blind, meta["head_ts"])
     risk = _risk(changed, dependents, blind, tests, history, coupling, [n for n in notes if n["direct"]])
+    _breakage_reason(risk, tests)
 
     return {
         "target": {
@@ -259,9 +262,57 @@ def _dependents(db: Store, fn_seeds: list[str], class_seeds: list[str], depth: i
     return rows
 
 
+def _learned_from_breakage(db: Store, fn_seeds: list[str], dependents: list[dict]) -> None:
+    """Lift dependents covered by tests that failed before when this code changed."""
+    hit = breakage.broke_dependents(db, fn_seeds) if fn_seeds else {}
+    for d in dependents:
+        d["broke_before"] = hit.get(d["id"], 0)
+        if d["broke_before"]:
+            d["score"] = round(d["score"] * 1.5, 3)
+    if hit:
+        dependents.sort(key=lambda r: (-r["score"], r["depth"], r["id"]))
+
+
+def _breakage_reason(risk: dict, tests: list[dict]) -> None:
+    broke = [t for t in tests if t.get("broke_before")]
+    if not broke:
+        return
+    times = sum(t["broke_before"] for t in broke)
+    risk["score"] = min(100, risk["score"] + min(12, 4 * len(broke)))
+    risk["level"] = "high" if risk["score"] >= 60 else "medium" if risk["score"] >= 30 else "low"
+    risk["reasons"].append(
+        f"changes here have broken {len(broke)} {_plural(len(broke), 'test', 'tests')} before "
+        f"({_times(times)} in all); they run first"
+    )
+
+
 def _tests(db: Store, fn_seeds: list[str]) -> list[dict]:
     if not fn_seeds:
         return []
+    rows = _reachable_tests(db, fn_seeds)
+    broke = breakage.broke_tests(db, fn_seeds)
+    by_id = {r["id"]: r for r in rows}
+    for tid, b in broke.items():
+        if tid not in by_id:
+            # A test that broke but no call path reaches: history knows something the graph does not.
+            row = {
+                "id": tid,
+                "path": b["path"],
+                "name": b["qualname"].split(".")[-1],
+                "qualname": b["qualname"],
+                "lineno": 0,
+                "depth": 0,
+                "covers": 0,
+            }
+            rows.append(row)
+            by_id[tid] = row
+    for r in rows:
+        r["broke_before"] = broke.get(r["id"], {}).get("times", 0)
+    rows.sort(key=lambda r: (-r["broke_before"], r["depth"] or 99, -r["covers"], r["id"]))
+    return rows
+
+
+def _reachable_tests(db: Store, fn_seeds: list[str]) -> list[dict]:
     return db.rows(
         "MATCH (t:Function)-[e:EXERCISES]->(f:Function) WHERE f.id IN $ids "
         "WITH t, min(e.depth) AS depth, count(f) AS covers "
@@ -274,12 +325,21 @@ def _tests(db: Store, fn_seeds: list[str]) -> list[dict]:
 def _pytest_command(tests: list[dict], max_ids: int = 12) -> str | None:
     if not tests:
         return None
-    direct = [t for t in tests if t["depth"] == 1] or tests
-    if len(direct) <= max_ids:
-        nodes = sorted({f"{t['path']}::{t['qualname'].replace('.', '::')}" for t in direct})
+    # Tests that broke here before come first, then the ones that call the change directly.
+    learned = [t for t in tests if t.get("broke_before")]
+    rest = [t for t in tests if not t.get("broke_before")]
+    direct = [t for t in rest if t["depth"] == 1] or rest
+    chosen = learned + direct
+    if len(chosen) <= max_ids:
+        first = [_node_id(t) for t in learned]
+        nodes = list(dict.fromkeys(first)) + sorted({_node_id(t) for t in direct} - set(first))
     else:
-        nodes = sorted({t["path"] for t in direct})
+        nodes = list(dict.fromkeys(t["path"] for t in chosen))
     return "pytest " + " ".join(nodes)
+
+
+def _node_id(test: dict) -> str:
+    return f"{test['path']}::{test['qualname'].replace('.', '::')}"
 
 
 def _coupling(db: Store, seeds: list[str]) -> list[dict]:

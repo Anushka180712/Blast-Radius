@@ -112,6 +112,22 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "record_test_failures",
+        "description": (
+            "After running the tests on uncommitted changes (or changes since 'rev'), report which tests failed. "
+            "Future blast_radius reports for the changed code will run those tests first and rank the code "
+            "they cover higher. Use pytest node ids such as 'tests/test_x.py::test_y'."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "failed": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 500},
+                "rev": {"type": "string"},
+            },
+            "required": ["failed"],
+        },
+    },
+    {
         "name": "hidden_coupling",
         "description": (
             "List pairs of files that keep changing in the same commits although no import or call links them. "
@@ -138,6 +154,7 @@ class Server:
             "hotspots": lambda a: impact.hotspots(self.db, limit=_int(a, "limit", 10, 50)),
             "hidden_coupling": lambda a: impact.hidden_coupling(self.db, limit=_int(a, "limit", 10, 50)),
             "record_decision": self._record,
+            "record_test_failures": self._learn,
             "search_decisions": lambda a: decisions.search(self.db, _str(a, "query"), limit=_int(a, "limit", 8, 50)),
         }
 
@@ -166,6 +183,23 @@ class Server:
         self.db.close()
         try:
             return decisions.record(self.store_path, note)
+        finally:
+            self.db = Store(self.store_path, read_only=True)
+
+    def _learn(self, args: dict) -> dict:
+        from . import breaks
+
+        failed = args.get("failed")
+        if not isinstance(failed, list) or not failed or not all(isinstance(f, str) for f in failed):
+            raise ValueError("failed must be a non-empty list of test ids")
+        rev = args.get("rev")
+        if rev is not None and not isinstance(rev, str):
+            raise ValueError("rev must be a string")
+        changed = resolve_diff(self.db, self.repo, rev or None).ids
+        tests, unknown = breaks.resolve_tests(self.db, failed[:500])
+        self.db.close()
+        try:
+            return {**breaks.record(self.store_path, changed, tests, rev=rev or ""), "unknown": unknown}
         finally:
             self.db = Store(self.store_path, read_only=True)
 
