@@ -142,6 +142,18 @@ def hotspots_text(rows: list[dict], s: Style) -> str:
     return s.dim(head) + body
 
 
+def coupling_text(rows: list[dict], s: Style) -> str:
+    if not rows:
+        return "no hidden coupling found\n"
+    wa = max(len(r["a"]) for r in rows)
+    wb = max(len(r["b"]) for r in rows)
+    lines = []
+    for r in rows:
+        detail = s.dim("{} shared commits, {}%".format(r["commits"], round(r["confidence"] * 100)))
+        lines.append(f"{r['a'].ljust(wa)}  {r['b'].ljust(wb)}  {detail}\n")
+    return "".join(lines)
+
+
 def error_text(err: dict, s: Style) -> str:
     out = [f"{s.red('error')}: {err['message']}"]
     if err["candidates"]:

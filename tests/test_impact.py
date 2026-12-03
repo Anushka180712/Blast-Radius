@@ -132,3 +132,25 @@ def test_find_and_hotspots(db):
 def test_missing_store(tmp_path):
     with pytest.raises(StoreError):
         Store(str(tmp_path / "missing.rl"))
+
+
+def test_reviewer_commits_are_distinct(db):
+    # Alice's first commit touched every function in the blast radius; it still counts once.
+    report = impact.analyse(db, impact.resolve(db, "normalize"))
+    alice = next(p for p in report["reviewers"]["items"] if p["name"] == "Alice Example")
+    authored = db.one(
+        "MATCH (:Person {name: 'Alice Example'})-[:AUTHORED]->(c:Commit) RETURN count(c) AS n",
+    )["n"]
+    assert 1 <= alice["commits"] <= authored
+
+
+def test_hidden_coupling_skips_tests_and_linked_files(db):
+    rows = impact.hidden_coupling(db, min_confidence=0.0)
+    assert all(not r["a"].startswith("tests/") and not r["b"].startswith("tests/") for r in rows)
+    linked = {("src/shop/api.py", "src/shop/core.py"), ("src/shop/core.py", "src/shop/reports.py")}
+    assert not {(r["a"], r["b"]) for r in rows} & linked
+
+
+def test_summary(db):
+    s = impact.summary(db)
+    assert s["functions"] >= 8 and s["commits"] == 5 and s["people"] == 2

@@ -40,6 +40,8 @@ def test_tools(server):
     assert not is_error and data[0]["id"] == "shop.reports:monthly"
     is_error, data = call(server, "hotspots", limit=3)
     assert not is_error and len(data) <= 3
+    is_error, data = call(server, "hidden_coupling", limit=5)
+    assert not is_error and isinstance(data, list)
 
 
 def test_tool_errors_are_results_not_crashes(server):

@@ -79,6 +79,17 @@ TOOLS: list[dict[str, Any]] = [
             "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10}},
         },
     },
+    {
+        "name": "hidden_coupling",
+        "description": (
+            "List pairs of files that keep changing in the same commits although no import or call links them. "
+            "When you edit one, check whether the other needs the same change."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10}},
+        },
+    },
 ]
 
 
@@ -92,6 +103,7 @@ class Server:
             "blast_radius_of_diff": self._diff,
             "find_code": lambda a: impact.find(self.db, _str(a, "query"), limit=_int(a, "limit", 8, 50)),
             "hotspots": lambda a: impact.hotspots(self.db, limit=_int(a, "limit", 10, 50)),
+            "hidden_coupling": lambda a: impact.hidden_coupling(self.db, limit=_int(a, "limit", 10, 50)),
         }
 
     def _blast_radius(self, args: dict) -> dict:

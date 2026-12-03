@@ -83,3 +83,17 @@ def test_query_is_read_only(capsys, store_path):
 def test_ingest_requires_single_file_store(capsys, repo, tmp_path):
     code, _, err = run(capsys, "ingest", str(repo), "--store", str(tmp_path / "graph"))
     assert code == 1 and ".rl" in err
+
+
+def test_max_risk_gate(capsys, store_path):
+    code, out, _ = run(capsys, "--store", store_path, "impact", "normalize", "--json")
+    score = json.loads(out)["risk"]["score"]
+    code, _, err = run(capsys, "--store", store_path, "impact", "normalize", "--max-risk", str(max(0, score - 1)))
+    assert (code, "above the limit" in err) == ((3, True) if score > 0 else (0, False))
+    code, _, _ = run(capsys, "--store", store_path, "impact", "normalize", "--max-risk", "100")
+    assert code == 0
+
+
+def test_coupling_command(capsys, store_path):
+    code, out, _ = run(capsys, "--store", store_path, "coupling", "--json")
+    assert code == 0 and isinstance(json.loads(out), list)

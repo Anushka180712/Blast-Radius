@@ -30,11 +30,11 @@ Usually changes with it (5)
   src/click/types.py         29 shared commits, 24%
 
 Ask (21)  showing 5 of 21
-  Kevin Deldycke  13 commits, last 2026-11-14
-  David Lord      55 commits, last 2023-08-20
-  Yuri Shevtsov   3 commits, last 2026-05-19
-  Eric Platon     2 commits, last 2026-05-08
-  bhuffman-usgs   3 commits, last 2024-11-03
+  Kevin Deldycke  11 commits, last 2026-11-14
+  David Lord      14 commits, last 2023-08-20
+  Yuri Shevtsov   1 commit, last 2026-05-19
+  Eric Platon     1 commit, last 2026-05-08
+  bhuffman-usgs   1 commit, last 2024-11-03
 
 Recent changes (3)
   0103c9570 2021-04-23     add typing annotations

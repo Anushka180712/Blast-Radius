@@ -578,7 +578,7 @@
       {
         "name": "Kevin Deldycke",
         "score": 3.207,
-        "commits": 13,
+        "commits": 11,
         "last_ts": 1794653789,
         "knows": [
           "click.formatting:wrap_text",
@@ -589,7 +589,7 @@
       {
         "name": "David Lord",
         "score": 2.427,
-        "commits": 55,
+        "commits": 14,
         "last_ts": 1692550546,
         "knows": [
           "click.formatting:HelpFormatter.write_dl",
@@ -600,7 +600,7 @@
       {
         "name": "Yuri Shevtsov",
         "score": 0.444,
-        "commits": 3,
+        "commits": 1,
         "last_ts": 1779155280,
         "knows": [
           "click.core:Command.format_options",
@@ -611,7 +611,7 @@
       {
         "name": "Eric Platon",
         "score": 0.379,
-        "commits": 2,
+        "commits": 1,
         "last_ts": 1778215328,
         "knows": [
           "click.formatting:HelpFormatter.write_usage",
@@ -621,7 +621,7 @@
       {
         "name": "bhuffman-usgs",
         "score": 0.313,
-        "commits": 3,
+        "commits": 1,
         "last_ts": 1730639525,
         "knows": [
           "click._termui_impl:ProgressBar.render_progress",

@@ -167,8 +167,9 @@ def analyse(db: Store, target: Target, depth: int = 3, limit: int = 15) -> dict[
     limit = max(1, min(int(limit), 200))
     meta = db.meta()
     seeds = target.ids
-    fn_seeds = [s for s in seeds if not _is_class_id(db, s)]
-    class_seeds = [s for s in seeds if s not in fn_seeds]
+    class_ids = _class_ids(db, seeds)
+    fn_seeds = [s for s in seeds if s not in class_ids]
+    class_seeds = [s for s in seeds if s in class_ids]
 
     changed = db.rows(
         "MATCH (f:Function) WHERE f.id IN $ids RETURN f.id AS id, f.path AS path, f.lineno AS lineno, "
@@ -206,8 +207,8 @@ def analyse(db: Store, target: Target, depth: int = 3, limit: int = 15) -> dict[
     }
 
 
-def _is_class_id(db: Store, node_id: str) -> bool:
-    return db.one("MATCH (c:Class {id: $id}) RETURN c.id AS id", {"id": node_id}) is not None
+def _class_ids(db: Store, ids: list[str]) -> set[str]:
+    return {r["id"] for r in db.rows("MATCH (c:Class) WHERE c.id IN $ids RETURN c.id AS id", {"ids": ids})}
 
 
 def _bounded(items: list, limit: int) -> dict:
@@ -303,14 +304,25 @@ def _reviewers(db: Store, fn_seeds: list[str], dependents: list[dict], head_ts: 
         "RETURN p.id AS id, p.name AS name, f.id AS fn, k.commits AS commits, k.last_ts AS last_ts",
         {"ids": list(weights)},
     )
+    # A commit that touched several of these functions is still one commit.
+    distinct = {
+        r["id"]: r["commits"]
+        for r in db.rows(
+            "MATCH (p:Person)-[:AUTHORED]->(c:Commit)-[:MODIFIED]->(f:Function) WHERE f.id IN $ids "
+            "RETURN p.id AS id, count(DISTINCT c) AS commits",
+            {"ids": list(weights)},
+        )
+    }
     half_life = OWNERSHIP_HALF_LIFE_DAYS * 86400
     people: dict[str, dict] = {}
     for r in rows:
         age = max(0, head_ts - r["last_ts"])
         s = weights[r["fn"]] * r["commits"] * 0.5 ** (age / half_life)
-        p = people.setdefault(r["id"], {"name": r["name"], "score": 0.0, "commits": 0, "last_ts": 0, "knows": []})
+        p = people.setdefault(
+            r["id"],
+            {"name": r["name"], "score": 0.0, "commits": distinct.get(r["id"], 0), "last_ts": 0, "knows": []},
+        )
         p["score"] += s
-        p["commits"] += r["commits"]
         p["last_ts"] = max(p["last_ts"], r["last_ts"])
         p["knows"].append((s, r["fn"]))
     out = []
@@ -393,3 +405,58 @@ def hotspots(db: Store, limit: int = 15) -> list[dict]:
         "ORDER BY exposure DESC LIMIT $limit",
         {"limit": int(limit)},
     )
+
+
+def hidden_coupling(db: Store, limit: int = 10, min_confidence: float = 0.3) -> list[dict]:
+    """File pairs that keep changing in the same commits although nothing in the code links them.
+
+    These are the couplings a reviewer cannot find by reading imports: shared formats,
+    mirrored logic, a docstring that documents another module's behaviour. ``confidence``
+    is the stronger of the two directions.
+    """
+    db.meta()
+    rows = db.rows(
+        "MATCH (a:File {is_test: false})-[r:CO_CHANGES_WITH]->(b:File {is_test: false}) "
+        "WHERE r.confidence >= $min "
+        "AND NOT EXISTS { (a)-[:IMPORTS]-(b) } "
+        "AND NOT EXISTS { (a)-[:DEFINES]->(:Function)-[:CALLS]-(:Function)<-[:DEFINES]-(b) } "
+        "RETURN a.path AS a, b.path AS b, r.commits AS commits, r.confidence AS confidence",
+        {"min": float(min_confidence)},
+    )
+    pairs: dict[tuple[str, str], dict] = {}
+    for r in rows:
+        a, b = sorted((r["a"], r["b"]))
+        best = pairs.get((a, b))
+        if best is None or r["confidence"] > best["confidence"]:
+            pairs[(a, b)] = {"a": a, "b": b, "commits": r["commits"], "confidence": r["confidence"]}
+    ranked = sorted(pairs.values(), key=lambda p: (-p["commits"], -p["confidence"], p["a"], p["b"]))
+    return ranked[: max(1, int(limit))]
+
+
+def suggest(db: Store, prefix: str, limit: int = 8) -> list[dict]:
+    """Functions and classes whose name starts with ``prefix``, most widely used first."""
+    prefix = prefix.strip()
+    if not prefix:
+        return []
+    return db.rows(
+        "MATCH (f:Function {in_tests: false}) "
+        "WHERE toLower(f.name) STARTS WITH toLower($q) OR toLower(f.qualname) STARTS WITH toLower($q) "
+        "RETURN f.id AS id, f.path AS path, f.lineno AS lineno ORDER BY f.fan_in DESC, size(f.qualname) LIMIT $limit",
+        {"q": prefix, "limit": int(limit)},
+    )
+
+
+def summary(db: Store) -> dict:
+    """Headline numbers for the store, read in one pass."""
+    meta = db.meta()
+    counts = db.one(
+        "CALL { MATCH (f:Function {in_tests: false}) RETURN count(f) AS functions } "
+        "CALL { MATCH (t:Function {is_test: true}) RETURN count(t) AS tests } "
+        "CALL { MATCH (c:Commit) RETURN count(c) AS commits } "
+        "CALL { MATCH (p:Person) RETURN count(p) AS people } "
+        "CALL { MATCH ()-[r:CALLS]->() RETURN count(r) AS calls } "
+        "CALL { MATCH (f:Function {in_tests: false}) WHERE f.fan_in > 0 AND f.test_count = 0 "
+        "       RETURN count(f) AS untested_called } "
+        "RETURN functions, tests, commits, people, calls, untested_called"
+    )
+    return {"name": meta["name"], "url": meta.get("url", ""), "head": meta["head"][:12], **(counts or {})}

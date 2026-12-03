@@ -51,7 +51,7 @@ def cmd_impact(args: argparse.Namespace) -> int:
         target = impact.resolve(db, args.target)
         report = impact.analyse(db, target, depth=args.depth, limit=args.limit)
     _emit(args, report, render.impact_text)
-    return 0
+    return _gate(args, report)
 
 
 def cmd_diff(args: argparse.Namespace) -> int:
@@ -59,7 +59,19 @@ def cmd_diff(args: argparse.Namespace) -> int:
         target = resolve_diff(db, args.repo, args.rev)
         report = impact.analyse(db, target, depth=args.depth, limit=args.limit)
     _emit(args, report, render.impact_text)
-    return 0
+    return _gate(args, report)
+
+
+RISK_EXCEEDED = 3
+
+
+def _gate(args: argparse.Namespace, report: dict) -> int:
+    """With ``--max-risk N``, exit 3 when the score is above N, so CI can hold a change for review."""
+    limit = getattr(args, "max_risk", None)
+    if limit is None or report["risk"]["score"] <= limit:
+        return 0
+    sys.stderr.write(f"risk {report['risk']['score']} is above the limit of {limit}\n")
+    return RISK_EXCEEDED
 
 
 def cmd_find(args: argparse.Namespace) -> int:
@@ -74,6 +86,20 @@ def cmd_hotspots(args: argparse.Namespace) -> int:
     with Store(_store_path(args)) as db:
         rows = impact.hotspots(db, limit=args.limit)
     _emit(args, rows, render.hotspots_text)
+    return 0
+
+
+def cmd_coupling(args: argparse.Namespace) -> int:
+    with Store(_store_path(args)) as db:
+        rows = impact.hidden_coupling(db, limit=args.limit, min_confidence=args.min_confidence)
+    _emit(args, rows, render.coupling_text)
+    return 0
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    from .serve import serve
+
+    serve(_store_path(args), host=args.host, port=args.port, open_browser=args.open)
     return 0
 
 
@@ -136,6 +162,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("target", help="pkg.mod:Class.method, Class.method, name, path.py or path.py:LINE")
     sp.add_argument("--depth", type=int, default=3, help="how many calls away to follow (1-6, default: 3)")
     sp.add_argument("--limit", type=int, default=15, help="rows per section (default: 15)")
+    sp.add_argument("--max-risk", type=_risk_limit, metavar="N", help="exit with status 3 if the risk is above N")
     common(sp)
     sp.set_defaults(func=cmd_impact)
 
@@ -144,6 +171,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--repo", default=".", help="repository the store was built from (default: .)")
     sp.add_argument("--depth", type=int, default=3)
     sp.add_argument("--limit", type=int, default=15)
+    sp.add_argument("--max-risk", type=_risk_limit, metavar="N", help="exit with status 3 if the risk is above N")
     common(sp)
     sp.set_defaults(func=cmd_diff)
 
@@ -158,6 +186,19 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--limit", type=int, default=15)
     common(sp)
     sp.set_defaults(func=cmd_hotspots)
+
+    sp = sub.add_parser("coupling", help="list files that change together with no import or call between them")
+    sp.add_argument("--limit", type=int, default=15)
+    sp.add_argument("--min-confidence", type=float, default=0.3, help="share of commits, 0-1 (default: 0.3)")
+    common(sp)
+    sp.set_defaults(func=cmd_coupling)
+
+    sp = sub.add_parser("serve", help="browse the store in a local web page")
+    sp.add_argument("--host", default="127.0.0.1", help="interface to bind (default: 127.0.0.1)")
+    sp.add_argument("--port", type=int, default=8765, help="port to listen on (default: 8765, 0 picks a free one)")
+    sp.add_argument("--open", action="store_true", help="open the page in a browser")
+    common(sp, json_flag=False)
+    sp.set_defaults(func=cmd_serve)
 
     sp = sub.add_parser("view", help="write an interactive HTML page for one blast radius")
     sp.add_argument("target", help="as for impact, or '-' for the uncommitted diff")
@@ -179,6 +220,13 @@ def build_parser() -> argparse.ArgumentParser:
     common(sp, json_flag=False)
     sp.set_defaults(func=cmd_mcp)
     return p
+
+
+def _risk_limit(value: str) -> int:
+    n = int(value)
+    if not 0 <= n <= 100:
+        raise argparse.ArgumentTypeError("must be between 0 and 100")
+    return n
 
 
 def main(argv: list[str] | None = None) -> int:
