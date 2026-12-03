@@ -13,11 +13,8 @@ from __future__ import annotations
 import json
 import logging
 import os
-import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-
-import relate
 
 from .store import Store, StoreError
 
@@ -68,19 +65,12 @@ def mtime(path: str) -> float:
 @contextmanager
 def writable(store_path: str, wait: float = 2.0) -> Iterator[Store]:
     """Open the store for writing, retrying while another process briefly holds it."""
-    deadline = time.monotonic() + wait
-    delay = 0.05
-    while True:
-        try:
-            db = Store(store_path, read_only=False)
-            break
-        except (StoreError, relate.OperationalError) as exc:
-            if "locked" not in str(exc):
-                raise
-            if time.monotonic() >= deadline:
-                raise StoreBusy(f"{store_path} is open in another process") from exc
-            time.sleep(delay)
-            delay = min(delay * 2, 0.4)
+    try:
+        db = Store(store_path, read_only=False, wait=wait)
+    except StoreError as exc:
+        if "locked" in str(exc):
+            raise StoreBusy(f"{store_path} is open in another process") from exc
+        raise
     try:
         db.meta()
         yield db

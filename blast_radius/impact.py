@@ -192,6 +192,12 @@ def analyse(db: Store, target: Target, depth: int = 3, limit: int = 15) -> dict[
     escalation = _escalation(db, fn_seeds, sorted({c["path"] for c in changed}), dependents, blind, meta["head_ts"])
     risk = _risk(changed, dependents, blind, tests, history, coupling, [n for n in notes if n["direct"]])
     _breakage_reason(risk, tests)
+    from .claims import touching  # claims builds on this module
+
+    in_progress = touching(db, seeds, [d["id"] for d in dependents])
+    if in_progress:
+        agents = sorted({c["agent"] for c in in_progress})
+        risk["reasons"].insert(0, f"being worked on right now by {', '.join(agents)}; see claims")
 
     return {
         "target": {
@@ -210,6 +216,7 @@ def analyse(db: Store, target: Target, depth: int = 3, limit: int = 15) -> dict[
         },
         "co_change": _bounded(coupling, limit),
         "decisions": _bounded(notes, limit),
+        "claims": _bounded(in_progress, limit),
         "escalation": _bounded(escalation, 5),
         "reviewers": _bounded(reviewers, min(limit, 5)),
         "history": _bounded(history, min(limit, 8)),

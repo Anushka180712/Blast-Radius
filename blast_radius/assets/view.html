@@ -72,6 +72,13 @@
   .item.active .name { color: var(--accent); }
   .tag { font-size: 11px; font-weight: 500; color: var(--accent-ink); background: var(--accent-wash); padding: 1px 7px; border-radius: 10px; }
   .tag.co { color: var(--plum); background: var(--plum-wash); }
+  .claims { margin: 20px 0 0; padding: 12px 14px; border-radius: 10px; background: var(--plum-wash); border: 1px solid #e6d2e1; }
+  .claims > b { font-size: 13px; color: #6e3a63; }
+  .claims ul { list-style: none; margin: 6px 0 0; padding: 0; }
+  .claims li { padding: 5px 0; font-size: 12.5px; }
+  .claims small { font: 11.5px var(--mono); color: var(--muted); }
+  .claims .kind { font-size: 11px; font-weight: 500; padding: 1px 7px; border-radius: 8px; background: #fff; color: var(--plum); }
+  .claims .kind.hot { background: var(--accent-wash); color: var(--accent-ink); }
   .tag.warn { color: var(--amber); background: var(--amber-wash); }
   .learned { margin: 0 0 10px; font-size: 12.5px; color: var(--soft); }
   .learned code { font: 12px var(--mono); color: var(--accent-ink); }
@@ -227,6 +234,13 @@
         + `<div class="fact f-test"><b>${r.tests.total}</b><span>tests</span></div>`
         + `<div class="fact f-people"><b>${r.reviewers.total}</b><span>people</span></div></div>`;
 
+  const taken = r.claims || { total: 0, items: [] };
+  if (taken.total) {
+    html += `<section class="claims" role="status"><b>Someone is working near this code</b><ul>`
+          + taken.items.map((c) => `<li><span class="kind ${c.kind === "same code" ? "hot" : ""}">${esc(c.kind)}</span> `
+              + `<b>${esc(c.agent)}</b>${c.note ? ` · ${esc(c.note)}` : ""}<br><small>${c.shared.slice(0, 4).map((x) => esc(short(x))).join(", ")}</small></li>`).join("")
+          + `</ul></section>`;
+  }
   const notes = r.decisions || { total: 0, items: [] };
   if (notes.total) {
     html += `<section class="block b-why"><h2><span>Why it is this way</span> <small>${count(notes)}</small></h2>`

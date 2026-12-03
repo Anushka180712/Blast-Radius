@@ -175,6 +175,50 @@ def cmd_fragile(args: argparse.Namespace) -> int:
     return 0
 
 
+CLAIM_CONFLICT = 4
+
+
+def cmd_claim(args: argparse.Namespace) -> int:
+    from . import claims
+
+    try:
+        result = claims.claim(
+            _store_path(args), args.agent, args.target, ttl_minutes=args.ttl, note=args.note or "", strict=args.strict
+        )
+    except claims.ClaimConflict as exc:
+        if args.json:
+            _dump({"error": "claim_conflict", "message": str(exc), "overlaps": exc.overlaps})
+        else:
+            sys.stderr.write(f"not claimed: {exc}\n" + render.overlaps_text(exc.overlaps, render.style_for(sys.stderr)))
+        return CLAIM_CONFLICT
+    if args.json:
+        _dump(result)
+    else:
+        s = render.style_for(sys.stdout)
+        names = ", ".join(i.split(":", 1)[-1] for i in result["edit"])
+        print(f"claimed {names} and {result['affected']} dependents for {args.ttl} minutes (claim {result['id']})")
+        sys.stdout.write(render.overlaps_text(result["overlaps"], s))
+    return 0
+
+
+def cmd_release(args: argparse.Namespace) -> int:
+    from . import claims
+
+    n = claims.release(_store_path(args), claim_id=args.claim, agent=args.agent)
+    print(f"released {n} {'claim' if n == 1 else 'claims'}")
+    return 0
+
+
+def cmd_claims(args: argparse.Namespace) -> int:
+    from . import claims
+
+    with Store(_store_path(args)) as db:
+        db.meta()
+        rows = claims.active(db)
+    _emit(args, rows, render.claims_text)
+    return 0
+
+
 def cmd_coupling(args: argparse.Namespace) -> int:
     with Store(_store_path(args)) as db:
         rows = impact.hidden_coupling(db, limit=args.limit, min_confidence=args.min_confidence)
@@ -306,6 +350,25 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("sync", help="bring decisions and breakages from the journals into the store")
     common(sp)
     sp.set_defaults(func=cmd_sync)
+
+    sp = sub.add_parser("claim", help="claim code you are about to change, and hear about overlapping work")
+    sp.add_argument("target", nargs="+", help="what you will edit (as for impact)")
+    sp.add_argument("--agent", required=True, help="who is claiming, e.g. a branch or agent name")
+    sp.add_argument("--ttl", type=int, default=60, help="minutes until the claim lapses (default: 60)")
+    sp.add_argument("-m", "--note", help="what the work is, for whoever overlaps with it")
+    sp.add_argument("--strict", action="store_true", help="refuse (exit 4) if someone else edits the same code")
+    common(sp)
+    sp.set_defaults(func=cmd_claim)
+
+    sp = sub.add_parser("release", help="release a claim when the work is done")
+    sp.add_argument("claim", nargs="?", help="the claim id")
+    sp.add_argument("--agent", help="release every claim held by this agent instead")
+    common(sp, json_flag=False)
+    sp.set_defaults(func=cmd_release)
+
+    sp = sub.add_parser("claims", help="list the claims that are still active")
+    common(sp)
+    sp.set_defaults(func=cmd_claims)
 
     sp = sub.add_parser("coupling", help="list files that change together with no import or call between them")
     sp.add_argument("--limit", type=int, default=15)

@@ -10,6 +10,8 @@ from __future__ import annotations
 import html
 import json
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -279,12 +281,16 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 class App:
-    """Page logic, kept apart from HTTP so it can be tested without a socket."""
+    """Page logic, kept apart from HTTP so it can be tested without a socket.
+
+    The store is opened for each request and closed again, so other processes (people
+    recording decisions, agents claiming code) can write to it while the explorer runs.
+    """
 
     def __init__(self, store_path: str, loopback: bool = True):
         self.store_path = store_path
-        self.db = Store(store_path, read_only=True)
-        self.meta = self.db.meta()
+        with Store(store_path) as db:
+            self.meta = db.meta()
         self.loopback = loopback
         self.journal_seen = -1.0  # check on the first request
 
@@ -292,29 +298,29 @@ class App:
         return max(journal.mtime(journal.path_for(self.store_path, k)) for k in ("decisions", "breaks"))
 
     def refresh(self) -> None:
-        """Pick up decisions recorded while the page was open.
-
-        ``blast remember`` cannot write to a store this server holds, so the note waits in the
-        journal; here the server lets go of the store for a moment, adds it, and reopens.
-        """
+        """Add journal entries that could not be written when they were recorded."""
         mtime = self._journal_mtime()
         if mtime == self.journal_seen:
             return
         self.journal_seen = mtime
-        if not decisions.pending(self.db):
-            return
-        self.db.close()
+        with Store(self.store_path, wait=2.0) as db:
+            if not decisions.pending(db):
+                return
         try:
-            added = decisions.sync(self.store_path)["added"]
-            log.info("added %d new decisions from the journal", added)
-        except (StoreError, relate.Error) as exc:
-            log.warning("could not add new decisions yet: %s", exc)
-        finally:
-            self.db = Store(self.store_path, read_only=True)
+            result = decisions.sync(self.store_path)
+            log.info("added %d decisions and %d breakages from the journals", result["added"], result["breakages"])
+        except StoreError as exc:
+            log.warning("could not add new journal entries yet: %s", exc)
+
+    @contextmanager
+    def _read(self) -> Iterator[Store]:
+        self.refresh()
+        with Store(self.store_path, wait=3.0) as db:
+            yield db
 
     def home(self) -> str:
-        self.refresh()
-        return home_page(self.db)
+        with self._read() as db:
+            return home_page(db)
 
     def radius(self, target: str, depth: str) -> tuple[HTTPStatus, str]:
         try:
@@ -322,24 +328,24 @@ class App:
         except ValueError:
             d = 3
         target = target.strip()[:300]
-        self.refresh()
-        if not target:
-            return HTTPStatus.OK, home_page(self.db)
-        try:
-            return HTTPStatus.OK, render(self.db, impact.resolve(self.db, target), depth=d, live=True)
-        except impact.TargetError as exc:
-            return HTTPStatus.NOT_FOUND, home_page(self.db, notice=exc, query=target)
+        with self._read() as db:
+            if not target:
+                return HTTPStatus.OK, home_page(db)
+            try:
+                return HTTPStatus.OK, render(db, impact.resolve(db, target), depth=d, live=True)
+            except impact.TargetError as exc:
+                return HTTPStatus.NOT_FOUND, home_page(db, notice=exc, query=target)
 
     def suggest(self, prefix: str) -> list[dict]:
-        return impact.suggest(self.db, prefix[:100])
+        with Store(self.store_path, wait=3.0) as db:
+            return impact.suggest(db, prefix[:100])
 
     def close(self) -> None:
-        self.db.close()
+        """Nothing is held open between requests."""
 
 
 def serve(store_path: str, host: str = "127.0.0.1", port: int = 8765, open_browser: bool = False) -> None:
-    # Relate connections belong to the thread that opened them, so requests are answered one
-    # at a time on this thread. Each report takes a fraction of a second; that is plenty for one reader.
+    # Requests are answered one at a time on this thread; each opens the store and closes it.
     app = App(store_path, loopback=host in LOOPBACK)
     handler = type("Handler", (_Handler,), {"app": app})
     httpd = HTTPServer((host, port), handler)

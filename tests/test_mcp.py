@@ -10,7 +10,7 @@ from blast_radius.mcp_server import TOOLS, Server
 def server(store_path, repo):
     s = Server(store_path, repo=str(repo))
     yield s
-    s.db.close()
+    s.close()
 
 
 def call(server, name, **arguments):
@@ -88,7 +88,7 @@ def test_record_decision_round_trip(scratch_store, repo):
         is_error, data = call(server, "record_decision", targets="normalize", text="x")
         assert is_error and data["error"] == "bad_request"
     finally:
-        server.db.close()
+        server.close()
 
 
 def test_record_test_failures(scratch_store, repo, tmp_path):
@@ -105,4 +105,4 @@ def test_record_test_failures(scratch_store, repo, tmp_path):
         is_error, data = call(server, "blast_radius", target="normalize")
         assert data["tests"]["items"][0]["broke_before"] == 1
     finally:
-        server.db.close()
+        server.close()

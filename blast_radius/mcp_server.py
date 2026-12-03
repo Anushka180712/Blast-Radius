@@ -17,7 +17,7 @@ from typing import Any, TextIO
 
 import relate
 
-from . import __version__, decisions, impact
+from . import __version__, claims, decisions, impact
 from .diff import resolve_diff
 from .store import Store, StoreError
 
@@ -128,6 +128,42 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "claim_blast_radius",
+        "description": (
+            "Before editing, claim the code you are about to change so that other agents working in this "
+            "repository are warned, and learn whether someone else is already working on it or on code "
+            "your change reaches. Release the claim when you are done."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "targets": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 20},
+                "agent": {"type": "string", "description": "A stable name for you, e.g. your branch."},
+                "ttl_minutes": {"type": "integer", "minimum": 1, "maximum": 1440, "default": 60},
+                "note": {"type": "string", "description": "What you are doing, for anyone you overlap with."},
+                "strict": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Refuse if someone edits the same code.",
+                },
+            },
+            "required": ["targets", "agent"],
+        },
+    },
+    {
+        "name": "release_claim",
+        "description": "Release a claim (by id), or every claim held by an agent, when the work is finished.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"claim_id": {"type": "string"}, "agent": {"type": "string"}},
+        },
+    },
+    {
+        "name": "list_claims",
+        "description": "List active claims: who is working on what right now.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
         "name": "hidden_coupling",
         "description": (
             "List pairs of files that keep changing in the same commits although no import or call links them. "
@@ -144,8 +180,11 @@ TOOLS: list[dict[str, Any]] = [
 class Server:
     def __init__(self, store_path: str, repo: str = "."):
         self.store_path = store_path
-        self.db = Store(store_path, read_only=True)
-        self.db.meta()
+        # Each call opens the store and lets go of it again, so other agents (and this one)
+        # can write decisions, breakages and claims between calls.
+        with Store(store_path) as db:
+            db.meta()
+        self.db: Store | None = None
         self.repo = repo
         self.handlers: dict[str, Callable[[dict], Any]] = {
             "blast_radius": self._blast_radius,
@@ -155,6 +194,9 @@ class Server:
             "hidden_coupling": lambda a: impact.hidden_coupling(self.db, limit=_int(a, "limit", 10, 50)),
             "record_decision": self._record,
             "record_test_failures": self._learn,
+            "claim_blast_radius": self._claim,
+            "release_claim": self._release,
+            "list_claims": lambda a: claims.active(self.db),
             "search_decisions": lambda a: decisions.search(self.db, _str(a, "query"), limit=_int(a, "limit", 8, 50)),
         }
 
@@ -179,12 +221,43 @@ class Server:
             author=args.get("author") if isinstance(args.get("author"), str) else "",
             commit=args.get("commit") if isinstance(args.get("commit"), str) else "",
         )
-        # The store is open read-only here; step aside so the note can be written, then reopen.
+        self.db.close()  # step aside so the note can be written
+        return decisions.record(self.store_path, note)
+
+    def _claim(self, args: dict) -> dict:
+        targets = args.get("targets")
+        if (
+            not isinstance(targets, list)
+            or not targets
+            or len(targets) > 20
+            or not all(isinstance(t, str) for t in targets)
+        ):
+            raise ValueError("targets must be a list of 1 to 20 strings")
+        note = args.get("note") if isinstance(args.get("note"), str) else ""
         self.db.close()
         try:
-            return decisions.record(self.store_path, note)
-        finally:
-            self.db = Store(self.store_path, read_only=True)
+            return claims.claim(
+                self.store_path,
+                _str(args, "agent", 80),
+                targets,
+                ttl_minutes=_int(args, "ttl_minutes", 60, 1440),
+                note=note,
+                strict=args.get("strict") is True,
+            )
+        except claims.ClaimConflict as exc:
+            raise ValueError(f"{exc}: {json.dumps(exc.overlaps)}") from exc
+
+    def _release(self, args: dict) -> dict:
+        cid, agent = args.get("claim_id"), args.get("agent")
+        if not isinstance(cid, str) and not isinstance(agent, str):
+            raise ValueError("give claim_id or agent")
+        self.db.close()
+        released = claims.release(
+            self.store_path,
+            claim_id=cid if isinstance(cid, str) else None,
+            agent=agent if isinstance(agent, str) else None,
+        )
+        return {"released": released}
 
     def _learn(self, args: dict) -> dict:
         from . import breaks
@@ -198,10 +271,7 @@ class Server:
         changed = resolve_diff(self.db, self.repo, rev or None).ids
         tests, unknown = breaks.resolve_tests(self.db, failed[:500])
         self.db.close()
-        try:
-            return {**breaks.record(self.store_path, changed, tests, rev=rev or ""), "unknown": unknown}
-        finally:
-            self.db = Store(self.store_path, read_only=True)
+        return {**breaks.record(self.store_path, changed, tests, rev=rev or ""), "unknown": unknown}
 
     def _diff(self, args: dict) -> dict:
         rev = args.get("rev")
@@ -244,7 +314,11 @@ class Server:
         if handler is None:
             return _tool_result({"error": "unknown_tool", "message": f"no tool named {name}"}, is_error=True)
         try:
-            return _tool_result(handler(args))
+            self.db = Store(self.store_path, read_only=True, wait=3.0)
+            try:
+                return _tool_result(handler(args))
+            finally:
+                self.db.close()
         except impact.TargetError as exc:
             return _tool_result(exc.to_dict(), is_error=True)
         except (ValueError, RuntimeError, StoreError, relate.Error) as exc:
@@ -265,7 +339,10 @@ class Server:
             if reply is not None:
                 stdout.write(json.dumps(reply, default=str) + "\n")
                 stdout.flush()
-        self.db.close()
+
+    def close(self) -> None:
+        if self.db is not None:
+            self.db.close()
 
 
 def _ok(mid: Any, result: dict) -> dict:

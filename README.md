@@ -57,6 +57,9 @@ Depends on it (22)  showing 5 of 22
 - **Learning from breakage.** When tests fail after a change, `blast learn` records which
   changed functions broke which tests. Later reports on that code run those tests first, lift
   the callers they cover, and say so in the risk reasons. See [below](#learning-from-breakage).
+- **Claims for parallel work.** Agents (or people) claim the code they are about to change; a
+  claim covers its blast radius too, so two agents hear about a collision even when they edit
+  different functions. See [below](#claims-for-parallel-work).
 - **A risk score with reasons.** 0 to 100, always with the sentences that produced it.
 - **Recent history.** The commits that touched the code, with fixes and referenced issues marked.
 
@@ -78,7 +81,7 @@ everything since a revision. A name that does not resolve returns the closest ma
 - A terminal report, or bounded JSON with the same shape everywhere.
 - `blast serve`: a local explorer with search, a radial graph and click-through between reports.
 - `blast view`: one report as a single offline HTML file to attach or share.
-- `blast mcp`: eight tools for coding agents over MCP, including recording decisions.
+- `blast mcp`: eleven tools for coding agents over MCP, including recording decisions.
 - `--max-risk` on `impact` and `diff`: a CI check that fails when a change reaches too far.
 
 **Under the hood**
@@ -188,6 +191,7 @@ Relate features in use:
 | Existential subqueries | hidden-coupling checks, per target and repository-wide (`impact.py`) |
 | `CALL` subqueries | the store summary on the explorer's front page, in one round trip |
 | Vector index and `SEARCH` | `blast find`, "did you mean" suggestions, and `blast why --search` over decisions |
+| Transactions as a coordination point | a claim's overlap check and its write commit together (`claims.py`) |
 | Read-write opens beside read-only ones | decisions are written when the store is free, and wait in the journal when it is not |
 | Parameters everywhere | no query text is ever built from user input |
 
@@ -225,6 +229,7 @@ flowchart LR
 | `view.py`, `assets/` | The report page and its radial graph, with styles and scripts inlined so one file works offline. |
 | `serve.py` | `blast serve`: a read-only explorer on loopback, built on the standard library's HTTP server. |
 | `decisions.py` | Decision memory: the journal, writing it into the graph, and reading it back. |
+| `claims.py` | Claims for parallel work: overlap checks and writes in one transaction, release, expiry. |
 | `breaks.py` | Learning from breakage: JUnit and node-id parsing, `BROKE` edges, and how they rank reports. |
 | `journal.py` | The JSON Lines journals beside a store, and short, retried write access to it. |
 | `owners.py` | CODEOWNERS rules (gitignore-style patterns, last match wins), read at ingestion. |
@@ -255,6 +260,7 @@ flowchart LR
 
 (:Function)-[:BROKE {times, last_ts}]->(:Function {is_test: true})
 (:Owner {handle})-[:OWNS {rule, line}]->(:File)
+(:Claim {id, agent, note, created, expires})-[:CLAIMS {role}]->(:Function | :Class)
 (:Decision {id, text, author, ts, commit, embedding: VECTOR<FLOAT32>(256)})
   -[:ABOUT]->    (:Function | :Class)
   -[:EXPLAINS]-> (:Commit)
@@ -420,6 +426,29 @@ command, even when no call path reaches them, raises the score of every dependen
 cover, and adds a risk reason. Breakages go to `name.breaks.jsonl` next to the store and are
 replayed on rebuilds, like decisions. Agents report failures with the `record_test_failures` tool.
 
+### Claims for parallel work
+
+```sh
+blast claim term_len --agent fix-wrapping -m "measure emoji width" --ttl 45
+#   claimed term_len and 16 dependents for 45 minutes (claim 1d15df502a)
+blast claim wrap_text --agent docs-bot
+#   they reach yours  fix-wrapping (measure emoji width): wrap_text
+blast claims                         # who is working on what
+blast release 1d15df502a             # or: blast release --agent fix-wrapping
+```
+
+A claim records `(:Claim)-[:CLAIMS {role}]->(:Function)` for the code being edited (`edit`) and
+for its dependents two calls out (`affected`). A new claim is compared with every active claim
+by someone else: **same code** (both edit it), **they reach yours** (your code is in their blast
+radius) or **you reach theirs**. The check and the write happen in one Relate transaction, and
+Relate admits one writer at a time, so two agents claiming at the same moment cannot both miss
+each other. `--strict` refuses a claim on code someone else is editing (exit status 4). Claims
+lapse after `--ttl` minutes, and impact reports list the ones touching their code. Agents use
+the `claim_blast_radius`, `release_claim` and `list_claims` tools.
+
+Readers (`blast mcp`, `blast serve`) open the store per request and close it again, so claims,
+decisions and breakages can be written while they run.
+
 ### From a coding agent
 
 `blast mcp` serves the store over MCP on stdio, read-only. Add it to any MCP client:
@@ -436,8 +465,8 @@ replayed on rebuilds, like decisions. Agents report failures with the `record_te
 ```
 
 Tools: `blast_radius` (target), `blast_radius_of_diff` (uncommitted or since a revision),
-`find_code`, `hotspots`, `hidden_coupling`, `record_decision`, `search_decisions` and
-`record_test_failures`.
+`find_code`, `hotspots`, `hidden_coupling`, `record_decision`, `search_decisions`,
+`record_test_failures`, `claim_blast_radius`, `release_claim` and `list_claims`.
 An agent that makes a deliberate choice can record it with `record_decision`, and the next
 agent to touch that code reads it in its `blast_radius` report. Every list is bounded by `limit` and reports `total` and
 `truncated`. A target that does not resolve returns an error code with candidate ids to retry

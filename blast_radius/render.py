@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from datetime import datetime, timezone
 
 
@@ -64,6 +65,11 @@ def impact_text(r: dict, s: Style) -> str:
     out.append("")
     for i, reason in enumerate(risk["reasons"]):
         out.append(f"  {s.dim('why' if i == 0 else '   ')}  {reason}")
+
+    taken = r.get("claims") or {"total": 0, "items": []}
+    if taken["total"]:
+        out += _section(s, "In progress elsewhere", taken)
+        out.append(overlaps_text(taken["items"], s).rstrip("\n"))
 
     notes = r.get("decisions") or {"total": 0, "items": [], "truncated": False}
     if notes["total"]:
@@ -204,6 +210,30 @@ def fragile_text(rows: list[dict], s: Style) -> str:
         f"{s.dim('{} tests, last {}'.format(r['tests'], _date(r['last_ts'])))}\n"
         for r in rows
     )
+
+
+def overlaps_text(overlaps: list[dict], s: Style) -> str:
+    if not overlaps:
+        return s.dim("no one else is working on this code") + "\n"
+    out = []
+    for o in overlaps:
+        paint = s.red if o["kind"] == "same code" else s.yellow
+        shared = ", ".join(_short(x) for x in o["shared"][:4]) + (" ..." if len(o["shared"]) > 4 else "")
+        note = f" ({o['note']})" if o["note"] else ""
+        out.append(f"  {paint(o['kind'])}  {o['agent']}{note}: {shared}")
+    return "\n".join(out) + "\n"
+
+
+def claims_text(rows: list[dict], s: Style) -> str:
+    if not rows:
+        return "no active claims\n"
+    out = []
+    for c in rows:
+        left = max(0, (c["expires"] - int(time.time())) // 60)
+        what = ", ".join(_short(x) for x in c["edit"])
+        note = s.dim(f"  {c['note']}") if c["note"] else ""
+        out.append(f"{c['id']}  {c['agent']}  {what}  {s.dim(f'{left} min left')}{note}")
+    return "\n".join(out) + "\n"
 
 
 def error_text(err: dict, s: Style) -> str:

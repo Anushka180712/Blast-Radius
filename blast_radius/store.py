@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -42,15 +43,23 @@ class StoreError(RuntimeError):
 
 
 class Store:
-    def __init__(self, path: str, read_only: bool = True):
+    def __init__(self, path: str, read_only: bool = True, wait: float = 0.0):
+        """Open a store. ``wait`` is how long to keep trying while a writer has it locked."""
         self.path = path
         self.read_only = read_only
         if read_only and path != ":memory:" and not os.path.exists(path):
             raise StoreError(f"no store at {path}; build one with `blast ingest <repo> --store {path}`")
-        try:
-            self.conn = relate.connect(database=path, read_only=read_only)
-        except relate.OperationalError as exc:
-            raise StoreError(f"could not open {path}: {exc}") from exc
+        deadline = time.monotonic() + wait
+        delay = 0.05
+        while True:
+            try:
+                self.conn = relate.connect(database=path, read_only=read_only)
+                return
+            except relate.OperationalError as exc:
+                if "locked" not in str(exc) or time.monotonic() >= deadline:
+                    raise StoreError(f"could not open {path}: {exc}") from exc
+                time.sleep(delay)
+                delay = min(delay * 2, 0.4)
 
     def __enter__(self) -> Store:
         return self
