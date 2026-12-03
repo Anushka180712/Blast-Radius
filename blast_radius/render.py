@@ -267,6 +267,124 @@ def backtest_text(r: dict, s: Style) -> str:
     return "\n".join(out) + "\n"
 
 
+MARKDOWN_MARKER = "<!-- blast-radius report -->"
+_MD_ESCAPES = str.maketrans(
+    {
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        "@": "&#64;",  # never ping anyone from a commit subject or a CODEOWNERS entry
+        "|": "\\|",
+        "*": "\\*",
+        "_": "\\_",
+        "`": "\\`",
+        "[": "\\[",
+        "]": "\\]",
+        "#": "&#35;",
+    }
+)
+
+
+def _md(text: str) -> str:
+    """Make text from commits, people and notes inert in GitHub markdown."""
+    return " ".join(str(text).split()).translate(_MD_ESCAPES)
+
+
+def _code(text: str) -> str:
+    return "`" + str(text).replace("`", "'") + "`"
+
+
+def markdown_text(r: dict, s: Style | None = None, rows: int = 8) -> str:
+    """The report as a pull request comment: short on top, details folded away."""
+    risk, t = r["risk"], r["target"]
+    head = (r.get("repo") or {}).get("head", "")
+    out = [MARKDOWN_MARKER, f"### Blast radius: risk {risk['score']}/100 ({risk['level']})", ""]
+    changed = t["changed"]
+    names = ", ".join(_code(_short(c["id"])) for c in changed["items"][:rows])
+    more = changed["total"] - min(rows, len(changed["items"]))
+    where = ""
+    if changed["total"] == 1 and changed["items"][0].get("path"):
+        c = changed["items"][0]
+        where = f" in {_code(c['path'] + ':' + str(c['lineno']))}" if c.get("lineno") else f" in {_code(c['path'])}"
+    out.append(f"Changed: {names}{where}" + (f" and {more} more" if more > 0 else ""))
+    out.append("")
+    out += [f"- {_md(reason)}" for reason in risk["reasons"]]
+
+    taken = (r.get("claims") or {}).get("items") or []
+    if taken:
+        out += ["", "**In progress elsewhere**", ""]
+        for c in taken:
+            shared = ", ".join(_code(_short(x)) for x in c["shared"][:rows])
+            note = f" ({_md(c['note'])})" if c.get("note") else ""
+            out.append(f"- {_md(c['agent'])}{note}, {_md(c['kind'])}: {shared}")
+
+    notes = (r.get("decisions") or {}).get("items") or []
+    if notes:
+        out += ["", "**Why it is this way**", ""]
+        for d in notes[:rows]:
+            out.append(f"> {_md(d['text'])}")
+            out.append(f"> <sub>{_md(d['author'] or 'someone')}, {_date(d['ts'])}</sub>")
+            out.append("")
+        out.pop()
+
+    dep = r["dependents"]
+    if dep["total"]:
+        out += ["", f"**Depends on it** ({dep['total']})", "", "| Function | Distance | Tests |", "| --- | --- | --- |"]
+        for d in dep["items"][:rows]:
+            hop = "direct" if d["depth"] == 1 else f"{d['depth']} calls away"
+            n = d["test_count"]
+            tests = "**none**" if n == 0 else (f"{n} test" if n == 1 else f"{n} tests")
+            if d.get("broke_before"):
+                tests += ", broke before"
+            out.append(f"| {_code(_short(d['id']))} | {hop} | {tests} |")
+        if dep["total"] > rows:
+            out.append(f"| and {dep['total'] - rows} more | | |")
+
+    blind = r["blind_spots"]
+    if blind["total"]:
+        names = ", ".join(_code(_short(b["id"])) for b in blind["items"][:rows])
+        rest = blind["total"] - min(rows, len(blind["items"]))
+        out += ["", f"**No test reaches** {names}" + (f" and {rest} more" if rest > 0 else "")]
+
+    tests = r["tests"]
+    out += ["", f"**Tests to run** ({tests['total']} reach it; start with these)", ""]
+    out += ["```", tests["command"], "```"] if tests["command"] else ["None found."]
+
+    co = list({c["path"]: c for c in reversed(r["co_change"]["items"]) if c["hidden"]}.values())[::-1]
+    if co:
+        out += ["", "**Usually changes with it, with no import between them**", ""]
+        for c in co[:rows]:
+            share = round(c["confidence"] * 100)
+            out.append(f"- {_code(c['path'])}: {c['commits']} shared commits, {share}%")
+
+    esc = (r.get("escalation") or {}).get("items") or []
+    if esc:
+        out += ["", "**If it breaks, call**", ""]
+        out += [f"{e['step']}. {_md(e['who'])}: {_md(e['why'])}" for e in esc]
+
+    rev = r["reviewers"]["items"]
+    hist = r["history"]["items"]
+    if rev or hist:
+        out += ["", "<details><summary>Reviewers and recent changes</summary>", ""]
+        for p in rev[:5]:
+            n = p["commits"]
+            out.append(f"- {_md(p['name'])}: {n} {'commit' if n == 1 else 'commits'}, last {_date(p['last_ts'])}")
+        if rev and hist:
+            out.append("")
+        for h in hist[:rows]:
+            mark = " (fix)" if h["is_fix"] else ""
+            out.append(f"- {_code(h['sha'])} {_date(h['ts'])} {_md(h['subject'][:80])}{mark}")
+        out += ["", "</details>"]
+
+    where = f" at {_code(head)}" if head else ""
+    out += ["", f"<sub>From the call graph and git history{where}.</sub>"]
+    return "\n".join(out) + "\n"
+
+
+def markdown_empty(message: str) -> str:
+    return f"{MARKDOWN_MARKER}\n### Blast radius\n\n{_md(message)}.\n"
+
+
 def error_text(err: dict, s: Style) -> str:
     out = [f"{s.red('error')}: {err['message']}"]
     if err["candidates"]:

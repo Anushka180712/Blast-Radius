@@ -1,0 +1,108 @@
+name: Blast Radius
+description: Comment on a pull request with what its change reaches, the tests to run and who to ask.
+branding:
+  icon: target
+  color: orange
+
+inputs:
+  path:
+    description: Repository root to analyse.
+    default: "."
+  max-risk:
+    description: Fail the check when the risk score is above this number (0-100). Empty means never fail.
+    default: ""
+  max-commits:
+    description: How much history to read.
+    default: "2000"
+  comment:
+    description: Post (or update) a comment on the pull request. The report always goes to the job summary.
+    default: "true"
+  github-token:
+    description: Token used to post the comment; needs pull-requests write.
+    default: ${{ github.token }}
+  python-version:
+    description: Python used to run the analysis.
+    default: "3.12"
+
+outputs:
+  risk:
+    description: The risk score, 0-100, or empty when no Python function changed.
+    value: ${{ steps.report.outputs.risk }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install
+      shell: bash
+      run: python -m pip install --quiet "$GITHUB_ACTION_PATH"
+
+    - name: Build the graph
+      shell: bash
+      working-directory: ${{ inputs.path }}
+      env:
+        MAX_COMMITS: ${{ inputs.max-commits }}
+      run: |
+        if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
+          echo "::warning::Shallow checkout; use fetch-depth: 0 so history, owners and co-change have something to read."
+        fi
+        blast ingest . --store "$RUNNER_TEMP/blast-radius.rl" --max-commits "$MAX_COMMITS"
+
+    - name: Report
+      id: report
+      shell: bash
+      working-directory: ${{ inputs.path }}
+      env:
+        BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+      run: |
+        store="$RUNNER_TEMP/blast-radius.rl"
+        out="$RUNNER_TEMP/blast-radius.md"
+        if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+          echo "::error::Cannot find the base commit; check out with fetch-depth: 0."
+          exit 1
+        fi
+        set +e
+        blast --store "$store" diff "$BASE" --markdown > "$out"
+        status=$?
+        set -e
+        if [ "$status" -ne 0 ]; then
+          echo "::error::blast diff failed with status $status"
+          exit "$status"
+        fi
+        risk=$(sed -n 's/^### Blast radius: risk \([0-9]*\)\/100.*/\1/p' "$out")
+        echo "risk=$risk" >> "$GITHUB_OUTPUT"
+        cat "$out" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Comment
+      if: inputs.comment == 'true' && github.event.pull_request.number
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR: ${{ github.event.pull_request.number }}
+      run: |
+        out="$RUNNER_TEMP/blast-radius.md"
+        marker='<!-- blast-radius report -->'
+        existing=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" \
+          --jq "[.[] | select(.body | startswith(\"$marker\"))][0].id // empty" || true)
+        if [ -n "$existing" ]; then
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$existing" -F "body=@$out" > /dev/null \
+            || echo "::warning::Could not update the comment; the report is in the job summary."
+        else
+          gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F "body=@$out" > /dev/null \
+            || echo "::warning::Could not comment (pull requests from forks get a read-only token); the report is in the job summary."
+        fi
+
+    - name: Check the risk limit
+      if: inputs.max-risk != ''
+      shell: bash
+      env:
+        RISK: ${{ steps.report.outputs.risk }}
+        MAX_RISK: ${{ inputs.max-risk }}
+      run: |
+        if [ -n "$RISK" ] && [ "$RISK" -gt "$MAX_RISK" ]; then
+          echo "::error::Risk $RISK is above the limit of $MAX_RISK; see the report for what this change reaches."
+          exit 3
+        fi

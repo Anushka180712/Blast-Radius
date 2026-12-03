@@ -90,6 +90,8 @@ everything since a revision. A name that does not resolve returns the closest ma
 - `blast mcp`: eleven tools for coding agents over MCP, including recording decisions.
 - `blast guard`: a few-line briefing an agent gets before each edit (decisions, other agents,
   reach, tests to run afterwards), with optional stops for risky or contested edits.
+- **A pull request comment.** The GitHub Action in this repository posts the report on every
+  pull request and keeps that one comment up to date. See [below](#in-ci).
 - `--max-risk` on `impact` and `diff`: a CI check that fails when a change reaches too far.
 
 **Under the hood**
@@ -390,8 +392,37 @@ host name, and sends a strict content security policy. It is meant for your own 
 
 ### In CI
 
-`--max-risk` makes `impact` and `diff` exit with status 3 when the score is above a limit, so a
-pipeline can ask for a closer review of far-reaching changes:
+The repository is also a GitHub Action. On a pull request it builds the graph, reports the
+blast radius of the change against the base branch, and posts it as a comment: risk and
+reasons, recorded decisions, the dependents and whether tests reach them, the tests to run,
+hidden coupling and who to call. Later pushes update the same comment instead of adding new
+ones. The report also goes to the job summary, so pull requests from forks, whose token cannot
+comment, still get it.
+
+```yaml
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  blast-radius:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: Anushka180712/Blast-Radius@main
+        with:
+          max-risk: 70 # optional: fail the check above this score
+```
+
+Names, commit subjects and notes in the comment are escaped, so a commit message cannot ping
+people or inject markup. This repository runs the action on its own pull requests
+([workflow](.github/workflows/blast-radius.yml)). The comment is plain `blast diff --markdown`,
+so other CI systems can post it their own way.
+
+Without the action, `--max-risk` makes `impact` and `diff` exit with status 3 when the score is
+above a limit, so a pipeline can ask for a closer review of far-reaching changes:
 
 ```yaml
 - run: blast ingest . --store blast-radius.rl

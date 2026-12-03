@@ -25,7 +25,9 @@ def _store_path(args: argparse.Namespace) -> str:
 
 
 def _emit(args: argparse.Namespace, payload, text_fn) -> None:
-    if args.json:
+    if getattr(args, "markdown", False) and text_fn is render.impact_text:
+        sys.stdout.write(render.markdown_text(payload))
+    elif args.json:
         _dump(payload)
     else:
         sys.stdout.write(text_fn(payload, render.style_for(sys.stdout)))
@@ -65,7 +67,14 @@ def cmd_impact(args: argparse.Namespace) -> int:
 def cmd_diff(args: argparse.Namespace) -> int:
     with Store(_store_path(args)) as db:
         _warn_pending(db)
-        target = resolve_diff(db, args.repo, args.rev)
+        try:
+            target = resolve_diff(db, args.repo, args.rev)
+        except impact.TargetError as exc:
+            if not args.markdown or exc.code not in ("empty_diff", "diff_not_in_store"):
+                raise
+            # A pull request that touches no known Python function still gets an answer.
+            sys.stdout.write(render.markdown_empty("This change touches no Python function in the graph"))
+            return 0
         report = impact.analyse(db, target, depth=args.depth, limit=args.limit)
     _emit(args, report, render.impact_text)
     return _gate(args, report)
@@ -326,6 +335,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--depth", type=int, default=3, help="how many calls away to follow (1-6, default: 3)")
     sp.add_argument("--limit", type=int, default=15, help="rows per section (default: 15)")
     sp.add_argument("--max-risk", type=_risk_limit, metavar="N", help="exit with status 3 if the risk is above N")
+    sp.add_argument("--markdown", action="store_true", help="print the report as a pull request comment")
     common(sp)
     sp.set_defaults(func=cmd_impact)
 
@@ -335,6 +345,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--depth", type=int, default=3)
     sp.add_argument("--limit", type=int, default=15)
     sp.add_argument("--max-risk", type=_risk_limit, metavar="N", help="exit with status 3 if the risk is above N")
+    sp.add_argument("--markdown", action="store_true", help="print the report as a pull request comment")
     common(sp)
     sp.set_defaults(func=cmd_diff)
 
