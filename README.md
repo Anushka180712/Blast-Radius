@@ -85,6 +85,8 @@ everything since a revision. A name that does not resolve returns the closest ma
   in the picture. Each commit sends a wave out from what it changed along the call chains to
   everything that depends on it, fixes in amber, and leaves heat behind on code that changes often.
 - `blast mcp`: eleven tools for coding agents over MCP, including recording decisions.
+- `blast guard`: a few-line briefing an agent gets before each edit (decisions, other agents,
+  reach, tests to run afterwards), with optional stops for risky or contested edits.
 - `--max-risk` on `impact` and `diff`: a CI check that fails when a change reaches too far.
 
 **Under the hood**
@@ -452,6 +454,23 @@ the `claim_blast_radius`, `release_claim` and `list_claims` tools.
 
 Readers (`blast mcp`, `blast serve`) open the store per request and close it again, so claims,
 decisions and breakages can be written while they run.
+
+### A guard before each edit
+
+```text
+$ blast guard src/click/_termui_impl.py --line 260 --block-above 60
+blast radius: ProgressBar.render_progress, risk 73/100 (high)
+  decision: Prints the label only once when output is not a terminal, and redraws only when ...
+  6 dependents, nearest ProgressBar.generator, ProgressBar.render_finish, ProgressBar.update; ...
+  stopped: risk is above 60; confirm this edit with the person you are working for
+```
+
+Many coding agents can run a command before every file edit and pass the edit to it as JSON on
+stdin. Point that hook at `blast guard --stdin`: it reads `file_path` (and `old_string`, to find
+the exact function), stays silent for files it does not know and for quiet, low-risk code, and
+otherwise prints the briefing on stderr, which the agent reads before it edits. `--block-above N`
+and `--block-on-claims` exit with status 2 to stop the edit; `--agent` keeps an agent's own
+claims from counting against it. Problems with the store never block an edit.
 
 ### From a coding agent
 

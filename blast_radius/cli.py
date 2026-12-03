@@ -175,6 +175,30 @@ def cmd_fragile(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_guard(args: argparse.Namespace) -> int:
+    from . import guard
+
+    if args.stdin:
+        target = guard.read_stdin()
+    elif args.file:
+        target = guard.Edit(args.file, args.line)
+    else:
+        raise ValueError("give a file, or --stdin to read the edit as JSON")
+    try:
+        return guard.run(
+            _store_path(args),
+            target,
+            repo=args.repo,
+            block_above=args.block_above,
+            block_on_claims=args.block_on_claims,
+            agent=args.agent or "",
+        )
+    except StoreError as exc:
+        # A guard must never get in the way because of its own trouble.
+        log.warning("blast guard skipped: %s", exc)
+        return 0
+
+
 CLAIM_CONFLICT = 4
 
 
@@ -350,6 +374,17 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("sync", help="bring decisions and breakages from the journals into the store")
     common(sp)
     sp.set_defaults(func=cmd_sync)
+
+    sp = sub.add_parser("guard", help="brief an agent before it edits a file; can stop risky edits")
+    sp.add_argument("file", nargs="?", help="the file about to be edited")
+    sp.add_argument("--line", type=int, help="the line being edited")
+    sp.add_argument("--stdin", action="store_true", help="read the edit as JSON (file_path, old_string) from stdin")
+    sp.add_argument("--repo", default=".", help="repository root the store was built from (default: .)")
+    sp.add_argument("--block-above", type=_risk_limit, metavar="N", help="exit 2 (stop the edit) above this risk")
+    sp.add_argument("--block-on-claims", action="store_true", help="exit 2 if another agent is editing this code")
+    sp.add_argument("--agent", help="your own claim name, so your claims do not count against you")
+    common(sp, json_flag=False)
+    sp.set_defaults(func=cmd_guard)
 
     sp = sub.add_parser("claim", help="claim code you are about to change, and hear about overlapping work")
     sp.add_argument("target", nargs="+", help="what you will edit (as for impact)")
