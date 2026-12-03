@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "blast-radius"
+dynamic = ["version"]
+description = "Ask what a code change will touch: callers, tests, history and the people who know it."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = ["relate-db>=1.5,<2"]
+keywords = ["relate", "graph", "code-analysis", "change-impact", "mcp"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Topic :: Software Development :: Quality Assurance",
+  "Environment :: Console",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[project.scripts]
+blast = "blast_radius.cli:main"
+
+[project.urls]
+Repository = "https://github.com/Anushka180712/Blast-Radius"
+
+[tool.hatch.version]
+path = "blast_radius/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["blast_radius"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["RUF001"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

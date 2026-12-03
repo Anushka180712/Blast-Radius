@@ -1,0 +1,22 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Stores built locally. The committed example lives in data/.
+*.rl
+!data/*.rl
+*.partial.rl
+blast-radius.html
+
+.DS_Store
+.cache/
+.idea/
+.vscode/
