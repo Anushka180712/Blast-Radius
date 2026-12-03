@@ -1,0 +1,4 @@
+# Exact versions used in CI. Install with: pip install -r requirements-dev.txt -e .
+relate-db==1.5.0
+pytest==9.2.0
+ruff==0.17.6
