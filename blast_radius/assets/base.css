@@ -7,10 +7,20 @@
     --rule: #ebe8e1;
     --rule-strong: #d9d5cb;
     --accent: #cf4f1c;
+    --accent-ink: #b0410f;
     --accent-wash: #fbeee7;
-    --amber: #b57614;
+    --amber: #9a6208;
+    --amber-wash: #fbf3e1;
     --green: #2f7a4b;
-    --test: #7d8b39;
+    --sage: #4f7a45;
+    --sage-wash: #edf4ea;
+    --plum: #8a4a7c;
+    --plum-wash: #f6ecf3;
+    --test: #6f8a3a;
+    /* One hue per distance from the change, used in the graph and the lists. */
+    --hop1: #d9962b;
+    --hop2: #6f9a5f;
+    --hop3: #9a5b8e;
     --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
     --serif: "Iowan Old Style", "Charter", "Source Serif Pro", Georgia, serif;
     --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -22,6 +32,8 @@
   a { color: inherit; text-decoration: none; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
+  .top { border-top: 3px solid transparent;
+         border-image: linear-gradient(90deg, var(--accent), var(--hop1) 40%, var(--hop2) 70%, var(--hop3)) 1; }
   .top { display: flex; align-items: center; justify-content: space-between; gap: 24px; height: 56px; padding: 0 28px;
          border-bottom: 1px solid var(--rule); background: var(--surface); }
   .mark { display: flex; align-items: center; gap: 10px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; }
@@ -46,3 +58,6 @@
   .hints li[aria-selected="true"] { background: var(--bg); }
   .hints .id { font: 12.5px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hints .at { font: 11.5px var(--mono); color: var(--muted); white-space: nowrap; }
+
+  .avatar { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; flex: none;
+         font: 600 10.5px/1 var(--sans); color: #fff; letter-spacing: .02em; }

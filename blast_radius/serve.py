@@ -55,22 +55,27 @@ def home_page(db: Store, notice: impact.TargetError | None = None, query: str = 
 
     parts: list[str] = []
     if notice is not None:
-        parts.append(f'<div class="notice" role="alert"><b>{e(notice.message[:1].upper() + notice.message[1:])}.</b>')
+        message = notice.message[:1].upper() + notice.message[1:]
+        parts.append(f'<div class="notice-wrap"><div class="notice" role="alert"><b>{e(message)}.</b>')
         cands = [c.get("id") or c.get("path") for c in notice.candidates if c.get("id") or c.get("path")]
         if cands:
             parts.append(" Did you mean one of these?<ul>")
             parts += [f'<li><a href="{e(_link(c))}">{e(_short(c))}</a></li>' for c in cands]
             parts.append("</ul>")
-        parts.append("</div>")
+        parts.append("</div></div>")
 
-    parts += [
-        '<section class="lede"><h1>What will this change touch?</h1>',
+    parts = [
+        '<section class="hero">',
+        *parts,
+        '<div class="hero-in"><div class="lede">',
+        "<h1>What will this change <em>touch</em>?</h1>",
         f"<p>Pick something in <b>{e(s['name'])}</b> you are about to change. You get the code that depends on it, "
         "the tests that reach it, the callers no test reaches, the files that quietly change with it, and the "
         "people who know it best. Search by name, <code>Class.method</code> or <code>path.py:line</code>.</p>",
         '<div class="tries"><span>Try</span>',
         *(f'<a href="{e(_link(x))}">{e(_short(x))}</a>' for x in present),
-        "</div></section>",
+        f"</div></div>{HERO_ART}</div></section>",
+        '<main class="page">',
     ]
 
     stats = [
@@ -88,8 +93,9 @@ def home_page(db: Store, notice: impact.TargetError | None = None, query: str = 
     parts.append("</div>")
 
     hot = impact.hotspots(db, limit=12)
+    most_callers = max([h["fan_in"] for h in hot] + [1])
     parts.append(
-        '<div class="cols"><section><h2>Where a change travels furthest</h2>'
+        '<div class="cols"><section class="card c-hot"><h2>Where a change travels furthest</h2>'
         '<p class="sub">Many callers, frequent edits, few tests. Good places to look before a refactor.</p>'
     )
     if hot:
@@ -102,7 +108,8 @@ def home_page(db: Store, notice: impact.TargetError | None = None, query: str = 
             where = f"{h['path']}:{h['lineno']}"
             parts.append(
                 f'<tr><td><a href="{e(_link(h["id"]))}" title="{e(where)}">{e(_short(h["id"]))}</a></td>'
-                f"<td>{h['fan_in']}</td><td>{h['churn']}</td><td>{tests}</td></tr>"
+                f'<td><i class="bar" style="width:{round(28 * h["fan_in"] / most_callers)}px"></i>{h["fan_in"]}</td>'
+                f"<td>{h['churn']}</td><td>{tests}</td></tr>"
             )
         parts.append("</tbody></table>")
     else:
@@ -111,7 +118,7 @@ def home_page(db: Store, notice: impact.TargetError | None = None, query: str = 
 
     pairs = impact.hidden_coupling(db, limit=10)
     parts.append(
-        "<section><h2>Changes together, nothing links them</h2>"
+        '<section class="card c-co"><h2>Changes together, nothing links them</h2>'
         '<p class="sub">Files that share commits but no import or call. Reading the code will not show this.</p>'
     )
     if pairs:
@@ -123,7 +130,9 @@ def home_page(db: Store, notice: impact.TargetError | None = None, query: str = 
             parts.append(
                 f'<tr><td><span class="pair" title="{e(p["a"])} and {e(p["b"])}">{e(p["a"])}'
                 f'<br><span class="with">{e(p["b"])}</span></span></td>'
-                f"<td>{p['commits']}</td><td>{round(p['confidence'] * 100)}%</td></tr>"
+                f"<td>{p['commits']}</td>"
+                f'<td><i class="bar" style="width:{round(28 * p["confidence"])}px"></i>'
+                f"{round(p['confidence'] * 100)}%</td></tr>"
             )
         parts.append("</tbody></table>")
     else:
@@ -132,7 +141,7 @@ def home_page(db: Store, notice: impact.TargetError | None = None, query: str = 
 
     parts.append(
         f"<footer>{e(s['name'])} at {e(s['head'])} · {_num(s['calls'])} call edges · "
-        "read-only, served from this machine</footer>"
+        "read-only, served from this machine</footer></main>"
     )
     return fill(
         asset("home.html"),
@@ -142,6 +151,28 @@ def home_page(db: Store, notice: impact.TargetError | None = None, query: str = 
         BODY="\n".join(parts),
         SCRIPTS=script_tag(asset("search.js")),
     )
+
+
+# The front page's illustration: a change and the rings of code around it, in the graph's own colours.
+HERO_ART = (
+    '<svg class="hero-art" viewBox="0 0 320 320" aria-hidden="true">'
+    '<g fill="none" stroke="#fff">'
+    '<circle cx="160" cy="160" r="150" stroke-opacity=".18"/>'
+    '<circle cx="160" cy="160" r="104" stroke-opacity=".28"/>'
+    '<circle cx="160" cy="160" r="58" stroke-opacity=".42"/>'
+    '<path d="M160 160 L201 133 M160 160 L118 181 M160 160 L171 104 M201 133 L262 88 M201 133 L258 179 '
+    'M118 181 L72 226 M118 181 L66 140 M171 104 L148 14 M258 179 L300 214 M72 226 L44 268" stroke-opacity=".55"/>'
+    "</g>"
+    '<circle cx="160" cy="160" r="22" fill="#fff" fill-opacity=".22"/>'
+    '<circle cx="160" cy="160" r="10" fill="#fff"/>'
+    '<g fill="#ffd38a"><circle cx="201" cy="133" r="6"/><circle cx="118" cy="181" r="6"/>'
+    '<circle cx="171" cy="104" r="6"/></g>'
+    '<g fill="#cfe6b8"><circle cx="262" cy="88" r="5.5"/><circle cx="258" cy="179" r="5.5"/>'
+    '<circle cx="72" cy="226" r="5.5"/><circle cx="66" cy="140" r="5.5"/></g>'
+    '<g fill="none" stroke="#fff" stroke-width="2"><circle cx="148" cy="14" r="5"/><circle cx="300" cy="214" r="5"/>'
+    '<circle cx="44" cy="268" r="5"/></g>'
+    "</svg>"
+)
 
 
 def _crumb(s: dict) -> str:

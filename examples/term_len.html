@@ -16,10 +16,20 @@
     --rule: #ebe8e1;
     --rule-strong: #d9d5cb;
     --accent: #cf4f1c;
+    --accent-ink: #b0410f;
     --accent-wash: #fbeee7;
-    --amber: #b57614;
+    --amber: #9a6208;
+    --amber-wash: #fbf3e1;
     --green: #2f7a4b;
-    --test: #7d8b39;
+    --sage: #4f7a45;
+    --sage-wash: #edf4ea;
+    --plum: #8a4a7c;
+    --plum-wash: #f6ecf3;
+    --test: #6f8a3a;
+    /* One hue per distance from the change, used in the graph and the lists. */
+    --hop1: #d9962b;
+    --hop2: #6f9a5f;
+    --hop3: #9a5b8e;
     --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
     --serif: "Iowan Old Style", "Charter", "Source Serif Pro", Georgia, serif;
     --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -31,6 +41,8 @@
   a { color: inherit; text-decoration: none; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
+  .top { border-top: 3px solid transparent;
+         border-image: linear-gradient(90deg, var(--accent), var(--hop1) 40%, var(--hop2) 70%, var(--hop3)) 1; }
   .top { display: flex; align-items: center; justify-content: space-between; gap: 24px; height: 56px; padding: 0 28px;
          border-bottom: 1px solid var(--rule); background: var(--surface); }
   .mark { display: flex; align-items: center; gap: 10px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; }
@@ -56,20 +68,27 @@
   .hints .id { font: 12.5px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hints .at { font: 11.5px var(--mono); color: var(--muted); white-space: nowrap; }
 
+  .avatar { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; flex: none;
+         font: 600 10.5px/1 var(--sans); color: #fff; letter-spacing: .02em; }
+
   .layout { display: grid; grid-template-columns: minmax(360px, 440px) 1fr; height: calc(100% - 56px); }
   .report { overflow-y: auto; padding: 32px 32px 64px; border-right: 1px solid var(--rule); background: var(--surface); }
   .eyebrow { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
   .title { font: 600 19px/1.35 var(--mono); letter-spacing: -.01em; margin: 0; word-break: break-word; }
   .loc { color: var(--muted); font: 12.5px var(--mono); margin-top: 4px; word-break: break-all; }
 
-  .risk { margin: 28px 0 8px; }
+  .risk { margin: 24px 0 8px; padding: 18px 18px 14px; border-radius: 12px; border: 1px solid var(--rule); }
+  .risk.high { background: var(--accent-wash); border-color: #f2d2c2; }
+  .risk.medium { background: var(--amber-wash); border-color: #eedcb4; }
+  .risk.low { background: var(--sage-wash); border-color: #d3e3cd; }
+  .risk .meter { background: rgba(31, 33, 36, .08); }
   .risk-head { display: flex; align-items: baseline; justify-content: space-between; }
   .risk-score { font: 600 30px/1 var(--sans); letter-spacing: -.02em; }
   .risk-score small { font-size: 14px; font-weight: 400; color: var(--muted); margin-left: 2px; }
   .risk-level { font-size: 13px; font-weight: 500; }
   .meter { position: relative; height: 6px; border-radius: 3px; background: var(--rule); margin-top: 12px; overflow: hidden; }
   .meter span { position: absolute; inset: 0 auto 0 0; border-radius: 3px; }
-  .high { color: var(--accent); } .medium { color: var(--amber); } .low { color: var(--green); }
+  .risk-level.high { color: var(--accent-ink); } .risk-level.medium { color: var(--amber); } .risk-level.low { color: var(--green); }
   .fill-high { background: var(--accent); } .fill-medium { background: var(--amber); } .fill-low { background: var(--green); }
   .reasons { list-style: none; margin: 16px 0 0; padding: 0; color: var(--soft); }
   .reasons li { padding-left: 16px; position: relative; margin: 6px 0; }
@@ -79,11 +98,16 @@
   .fact { padding: 14px 0 12px; }
   .fact + .fact { padding-left: 14px; border-left: 1px solid var(--rule); }
   .fact b { display: block; font: 600 20px/1.1 var(--sans); }
+  .fact.f-dep b { color: var(--amber); } .fact.f-test b { color: var(--sage); } .fact.f-people b { color: var(--plum); }
   .fact span { font-size: 12px; color: var(--muted); }
-  .fact.alert b { color: var(--accent); }
+  .fact.alert b { color: var(--accent-ink); }
 
   section.block { margin-top: 30px; }
   .block h2 { font-size: 13px; font-weight: 600; margin: 0 0 10px; display: flex; justify-content: space-between; align-items: baseline; }
+  .block h2 span { display: inline-flex; align-items: center; gap: 8px; }
+  .block h2 span::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--dot, var(--muted)); }
+  .block.b-dep { --dot: var(--hop1); } .block.b-test { --dot: var(--test); } .block.b-co { --dot: var(--hop3); }
+  .block.b-people { --dot: var(--accent); } .block.b-hist { --dot: var(--ink); }
   .block h2 small { font-weight: 400; color: var(--muted); font-size: 12px; }
   .list { list-style: none; margin: 0; padding: 0; }
   .item { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 0;
@@ -94,18 +118,22 @@
   .item .name.plain { font: 13px var(--sans); }
   .item .meta { font-size: 12px; color: var(--muted); white-space: nowrap; }
   .item.active .name { color: var(--accent); }
-  .tag { font-size: 11px; font-weight: 500; color: var(--accent); background: var(--accent-wash); padding: 1px 7px; border-radius: 10px; }
+  .tag { font-size: 11px; font-weight: 500; color: var(--accent-ink); background: var(--accent-wash); padding: 1px 7px; border-radius: 10px; }
+  .tag.co { color: var(--plum); background: var(--plum-wash); }
+  .hop { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+  .tc { color: var(--sage); }
+  .item .who { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .more { margin-top: 6px; background: none; border: 0; padding: 4px 0; color: var(--soft); font-size: 12.5px; cursor: pointer;
           text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 3px; }
   .more:hover { color: var(--ink); }
   .note { color: var(--muted); font-size: 12.5px; margin: 8px 0 0; }
-  .cmd { background: var(--bg); border: 1px solid var(--rule); border-radius: 8px; padding: 12px 14px; }
+  .cmd { background: var(--sage-wash); border: 1px solid #d3e3cd; border-left: 3px solid var(--test); border-radius: 8px; padding: 12px 14px; }
   .cmd code { display: block; font: 12px/1.6 var(--mono); white-space: pre-wrap; word-break: break-all; color: var(--soft); max-height: 7.2em; overflow: auto; }
   .copy { margin-top: 10px; border: 1px solid var(--rule-strong); background: var(--surface); border-radius: 6px; padding: 4px 10px;
           font-size: 12px; cursor: pointer; }
   .copy:hover { border-color: var(--soft); }
   .sha { font: 11.5px var(--mono); color: var(--muted); margin-right: 8px; }
-  .fix { font-size: 11px; color: var(--amber); margin-left: 6px; }
+  .fix { font-size: 10.5px; font-weight: 500; color: var(--amber); background: var(--amber-wash); padding: 1px 6px; border-radius: 8px; margin-left: 8px; }
 
   .canvas { position: relative; overflow: hidden; }
   .canvas svg { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
@@ -117,7 +145,8 @@
   .ghost { background: var(--surface); border: 1px solid var(--rule-strong); border-radius: 8px; padding: 5px 12px; font-size: 12.5px; color: var(--soft); cursor: pointer; }
   .ghost:hover, .seg button:hover { color: var(--ink); }
   .seg button[aria-pressed="true"]:hover { color: #fff; }
-  .legend { position: absolute; left: 24px; bottom: 18px; display: flex; gap: 18px; font-size: 12px; color: var(--muted); }
+  .legend { position: absolute; left: 24px; bottom: 18px; display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 12px; color: var(--soft);
+            background: rgba(255, 255, 255, .85); border: 1px solid var(--rule); border-radius: 999px; padding: 6px 14px; }
   .legend span { display: inline-flex; align-items: center; gap: 7px; }
   .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
   .card { position: absolute; left: 24px; top: 18px; max-width: 420px; background: var(--surface); border: 1px solid var(--rule);
@@ -131,14 +160,19 @@
   .card .chain { margin-top: 6px; font: 11.5px/1.6 var(--mono); color: var(--muted); }
 
   .ring { fill: none; stroke: var(--rule); }
-  .ring-label { fill: var(--muted); font: 12px var(--sans); }
+  .ring.r1 { fill: #fdf6e8; stroke: #efd9ae; } .ring.r2 { fill: #f3f7f0; stroke: #d5e4cf; } .ring.r3 { fill: #f8f1f6; stroke: #e6d2e1; }
+  .ring.test { stroke: #d9e2c4; stroke-dasharray: 3 5; }
+  .ring-label { fill: var(--muted); font: 500 12px var(--sans); }
+  .ring-label.r1 { fill: var(--amber); } .ring-label.r2 { fill: var(--sage); } .ring-label.r3 { fill: var(--plum); }
   .edge { fill: none; stroke: var(--rule-strong); stroke-width: 1.2; }
+  .edge.r1 { stroke: #e7c27f; } .edge.r2 { stroke: #a9c59e; } .edge.r3 { stroke: #cfa6c6; }
   .edge.test { stroke: var(--test); stroke-opacity: .35; stroke-width: 1; }
   .node { cursor: pointer; outline: none; }
   .node circle { stroke: var(--surface); stroke-width: 2; }
   .node.target circle { fill: var(--accent); }
-  .node.dependent circle { fill: var(--ink); }
-  .node.untested circle { fill: var(--surface); stroke: var(--accent); stroke-width: 1.6; }
+  .node.target circle.halo { fill: var(--accent); opacity: .16; stroke: none; }
+  .node.dependent.r1 circle { fill: var(--hop1); } .node.dependent.r2 circle { fill: var(--hop2); } .node.dependent.r3 circle { fill: var(--hop3); }
+  .node.untested circle { fill: var(--surface) !important; stroke: var(--accent); stroke-width: 2; }
   .node.test rect { fill: var(--test); }
   .node text { font: 12.5px var(--mono); fill: var(--soft); paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
   .node.target text { fill: var(--ink); font-weight: 600; }
@@ -146,7 +180,7 @@
   .node text.hover-only { display: none; }
   svg.focus .edge, svg.focus .node { opacity: .14; transition: opacity .12s; }
   svg.focus .on { opacity: 1; }
-  svg.focus .edge.on { stroke: var(--ink); stroke-width: 1.6; }
+  svg.focus .edge.on { stroke-width: 2; stroke-opacity: 1; }
   svg.focus .edge.test.on { stroke: var(--test); stroke-opacity: 1; }
   svg.focus .node.on text.hover-only { display: inline; }
   .tests-off .test { display: none; }
@@ -173,8 +207,10 @@
     </div>
     <div class="legend">
       <span><i class="dot" style="background:var(--accent)"></i>Changed</span>
-      <span><i class="dot" style="background:var(--ink)"></i>Depends on it</span>
-      <span><i class="dot" style="border:1.6px solid var(--accent)"></i>No test reaches it</span>
+      <span><i class="dot" style="background:var(--hop1)"></i>Calls it</span>
+      <span><i class="dot" style="background:var(--hop2)"></i>2 away</span>
+      <span><i class="dot" style="background:var(--hop3)"></i>3 away</span>
+      <span><i class="dot" style="border:2px solid var(--accent)"></i>No test reaches it</span>
       <span><i class="dot" style="background:var(--test);border-radius:2px"></i>Test</span>
     </div>
   </section>
@@ -190,6 +226,14 @@
   const leaf = (id) => short(id).split(".").pop();
   const day = (ts) => new Date(ts * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  // A steady colour per person, picked from the page's own palette.
+  const AVATAR = ["#cf4f1c", "#c4851f", "#5f8a55", "#8a4a7c", "#a0522d", "#6f8a3a", "#b85c7a", "#7a6a3a"];
+  const avatar = (name) => {
+    let h = 0;
+    for (const ch of name) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+    const initials = name.split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "?";
+    return `<i class="avatar" style="background:${AVATAR[h % AVATAR.length]}" aria-hidden="true">${esc(initials)}</i>`;
+  };
 
   // ---------------------------------------------------------------- report
   const r = report, t = r.target, risk = r.risk;
@@ -217,41 +261,41 @@
   const fnRow = (id, meta) => `<li class="item" data-id="${esc(id)}">${fnName(id)}<span class="meta">${meta}</span></li>`;
 
   let html = `<div class="eyebrow">${eyebrow}</div><h1 class="title">${esc(t.kind === "function" ? short(t.query) : t.query)}</h1><div class="loc">${esc(where)}</div>`;
-  html += `<div class="risk"><div class="risk-head"><span class="risk-score">${risk.score}<small>/100</small></span>`
+  html += `<div class="risk ${risk.level}"><div class="risk-head"><span class="risk-score">${risk.score}<small>/100</small></span>`
         + `<span class="risk-level ${risk.level}">${risk.level[0].toUpperCase() + risk.level.slice(1)} risk</span></div>`
         + `<div class="meter"><span class="fill-${risk.level}" style="width:${Math.max(2, risk.score)}%"></span></div>`
         + `<ul class="reasons">${risk.reasons.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
   html += `<div class="facts">`
-        + `<div class="fact"><b>${r.dependents.total}</b><span>dependents</span></div>`
+        + `<div class="fact f-dep"><b>${r.dependents.total}</b><span>dependents</span></div>`
         + `<div class="fact${r.blind_spots.total ? " alert" : ""}"><b>${r.blind_spots.total}</b><span>untested</span></div>`
-        + `<div class="fact"><b>${r.tests.total}</b><span>tests</span></div>`
-        + `<div class="fact"><b>${r.reviewers.total}</b><span>people</span></div></div>`;
+        + `<div class="fact f-test"><b>${r.tests.total}</b><span>tests</span></div>`
+        + `<div class="fact f-people"><b>${r.reviewers.total}</b><span>people</span></div></div>`;
 
-  html += `<section class="block"><h2>Depends on it <small>${count(r.dependents)}</small></h2>`
+  html += `<section class="block b-dep"><h2><span>Depends on it</span> <small>${count(r.dependents)}</small></h2>`
         + list("dependents", r.dependents.items, (d) => fnRow(d.id, d.test_count
-            ? `${d.depth === 1 ? "direct" : d.depth + " hops"} · ${plural(d.test_count, "test", "tests")}`
+            ? `<i class="hop" style="background:var(--hop${Math.min(d.depth, 3)})"></i>${d.depth === 1 ? "direct" : d.depth + " hops"} · <span class="tc">${plural(d.test_count, "test", "tests")}</span>`
             : `<span class="tag">untested</span>`), "Nothing calls this code.") + `</section>`;
 
-  html += `<section class="block"><h2>Tests to run <small>${count(r.tests)}</small></h2>`;
+  html += `<section class="block b-test"><h2><span>Tests to run</span> <small>${count(r.tests)}</small></h2>`;
   html += r.tests.command
     ? `<div class="cmd"><code>${esc(r.tests.command)}</code><button class="copy" id="copy" type="button">Copy command</button></div>`
     : `<p class="note">No test reaches this code through the call graph.</p>`;
   html += `</section>`;
 
   if (r.co_change.total) {
-    html += `<section class="block"><h2>Usually changes with it <small>${count(r.co_change)}</small></h2>`
+    html += `<section class="block b-co"><h2><span>Usually changes with it</span> <small>${count(r.co_change)}</small></h2>`
           + list("co_change", r.co_change.items, (c) =>
-              `<li class="item"><span class="name" title="${esc(c.path)}">${esc(c.path)}</span><span class="meta">${c.hidden ? `<span class="tag">no import</span> ` : ""}${Math.round(c.confidence * 100)}%</span></li>`)
+              `<li class="item"><span class="name" title="${esc(c.path)}">${esc(c.path)}</span><span class="meta">${c.hidden ? `<span class="tag co">no import</span> ` : ""}${Math.round(c.confidence * 100)}%</span></li>`)
           + `<p class="note">How often a commit to this file also touched the other one. “No import” marks coupling the code itself does not show.</p></section>`;
   }
   if (r.reviewers.total) {
-    html += `<section class="block"><h2>Who to ask <small>${count(r.reviewers)}</small></h2>`
+    html += `<section class="block b-people"><h2><span>Who to ask</span> <small>${count(r.reviewers)}</small></h2>`
           + list("reviewers", r.reviewers.items, (p) =>
-              `<li class="item" data-person="${esc(p.name)}"><span class="name plain">${esc(p.name)}</span><span class="meta">${plural(p.commits, "commit", "commits")} · ${day(p.last_ts)}</span></li>`)
+              `<li class="item" data-person="${esc(p.name)}"><span class="who">${avatar(p.name)}<span class="name plain">${esc(p.name)}</span></span><span class="meta">${plural(p.commits, "commit", "commits")} · ${day(p.last_ts)}</span></li>`)
           + `</section>`;
   }
   if (r.history.total) {
-    html += `<section class="block"><h2>Recent changes <small>${count(r.history)}</small></h2>`
+    html += `<section class="block b-hist"><h2><span>Recent changes</span> <small>${count(r.history)}</small></h2>`
           + list("history", r.history.items, (h) =>
               `<li class="item"><span class="name plain" title="${esc(h.subject)}"><span class="sha">${esc(h.sha.slice(0, 7))}</span>${esc(h.subject)}${h.is_fix ? `<span class="fix">fix</span>` : ""}</span><span class="meta">${day(h.ts)}</span></li>`)
           + `</section>`;
@@ -335,10 +379,12 @@
     return e;
   };
   const scene = make("g", {}, svg);
-  for (let ring = 1; ring <= maxRing; ring++) {
+  // Outer rings first, so each band of colour sits on top of the one beyond it.
+  for (let ring = maxRing; ring >= 1; ring--) {
     const rad = centreRadius + ring * STEP;
-    make("circle", { class: "ring", r: rad }, scene);
-    make("text", { class: "ring-label", x: 8, y: -rad - 8 }, scene).textContent = ring === 1 ? "calls it directly" : `${ring} calls away`;
+    const band = `r${Math.min(ring, 3)}`;
+    make("circle", { class: `ring ${band}`, r: rad }, scene);
+    make("text", { class: `ring-label ${band}`, x: 8, y: -rad - 8 }, scene).textContent = ring === 1 ? "calls it directly" : `${ring} calls away`;
   }
   if (graph.tests.length) {
     make("circle", { class: "ring test", r: testRadius }, scene);
@@ -355,7 +401,7 @@
   nodes.forEach((n) => {
     if (n.kind !== "dependent") return;
     const p = n.parent && byId.has(n.parent) ? byId.get(n.parent) : targets[0];
-    if (p) edges.push({ a: n.id, b: p.id, el: make("path", { class: "edge", d: curve(n, p) }, edgeLayer) });
+    if (p) edges.push({ a: n.id, b: p.id, el: make("path", { class: `edge r${Math.min(n.ring, 3)}`, d: curve(n, p) }, edgeLayer) });
   });
   testEdges.forEach((e) => {
     edges.push({ a: e.source, b: e.target, el: make("path", { class: "edge test", d: curve(byId.get(e.source), byId.get(e.target)) }, edgeLayer) });
@@ -366,9 +412,13 @@
   const els = new Map();
   [...nodes, ...graph.tests].forEach((n) => {
     const untested = n.kind === "dependent" && !n.tests;
-    const g = make("g", { class: `node ${n.kind}${untested ? " untested" : ""}`, transform: `translate(${n.x},${n.y})`, tabindex: 0 }, scene);
+    const band = n.kind === "dependent" ? ` r${Math.min(n.ring, 3)}` : "";
+    const g = make("g", { class: `node ${n.kind}${band}${untested ? " untested" : ""}`, transform: `translate(${n.x},${n.y})`, tabindex: 0 }, scene);
     if (n.kind === "test") make("rect", { x: -4, y: -4, width: 8, height: 8, rx: 2 }, g);
-    else make("circle", { r: n.kind === "target" ? (targets.length > 1 ? 6 : 9) : 6 }, g);
+    else {
+      if (n.kind === "target" && targets.length === 1) make("circle", { class: "halo", r: 18 }, g);
+      make("circle", { r: n.kind === "target" ? (targets.length > 1 ? 6 : 9) : 6 }, g);
+    }
     const crowded = n.kind === "test" || (ringSize.get(n.ring) || 0) > 26;
     const right = n.radius === 0 || Math.cos(n.angle) >= -0.05;
     const label = make("text", {

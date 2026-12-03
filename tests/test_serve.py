@@ -21,7 +21,7 @@ def app(store_path):
 def test_home_lists_hotspots_and_links(app):
     page = app.home()
     assert page.startswith("<!doctype html>")
-    assert "What will this change touch?" in page
+    assert "What will this change <em>touch</em>?" in page
     assert 'href="/radius?target=' in page
     assert "{{" not in page
 
