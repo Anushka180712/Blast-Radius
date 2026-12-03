@@ -18,6 +18,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from . import decisions as decision_memory
 from .embed import embed
 from .store import VECTOR_INDEX, Store
 
@@ -184,7 +185,10 @@ def analyse(db: Store, target: Target, depth: int = 3, limit: int = 15) -> dict[
     coupling = _coupling(db, seeds)
     reviewers = _reviewers(db, fn_seeds, dependents[:25], meta["head_ts"])
     history = _history(db, seeds)
-    risk = _risk(changed, dependents, blind, tests, history, coupling)
+    direct_callers = [d["id"] for d in dependents if d["depth"] == 1]
+    notes = decision_memory.about(db, seeds, direct_callers)
+    escalation = _escalation(db, fn_seeds, sorted({c["path"] for c in changed}), dependents, blind, meta["head_ts"])
+    risk = _risk(changed, dependents, blind, tests, history, coupling, [n for n in notes if n["direct"]])
 
     return {
         "target": {
@@ -202,6 +206,8 @@ def analyse(db: Store, target: Target, depth: int = 3, limit: int = 15) -> dict[
             "note": "code in the blast radius that no test reaches through the call graph",
         },
         "co_change": _bounded(coupling, limit),
+        "decisions": _bounded(notes, limit),
+        "escalation": _bounded(escalation, 5),
         "reviewers": _bounded(reviewers, min(limit, 5)),
         "history": _bounded(history, min(limit, 8)),
     }
@@ -335,6 +341,80 @@ def _reviewers(db: Store, fn_seeds: list[str], dependents: list[dict], head_ts: 
     return out
 
 
+ACTIVE_DAYS = 365
+
+
+def _escalation(
+    db: Store, fn_seeds: list[str], files: list[str], dependents: list[dict], blind: list[dict], head_ts: int
+) -> list[dict]:
+    """Who to contact, in order, if this change breaks something.
+
+    1. owners named in CODEOWNERS for the changed files;
+    2. people who changed this code and are still active (changed anything in the last year);
+    3. if nobody is active, whoever knows it best, marked as possibly moved on;
+    4. whoever knows the most exposed dependent: untested first, then the highest ranked.
+    """
+    steps: list[dict] = []
+    seen: set[str] = set()
+
+    def add(who: str, kind: str, why: str) -> None:
+        if who.lower() in seen or len(steps) >= 5:
+            return
+        seen.add(who.lower())
+        steps.append({"step": len(steps) + 1, "who": who, "kind": kind, "why": why})
+
+    for row in db.rows(
+        "MATCH (o:Owner)-[r:OWNS]->(f:File) WHERE f.path IN $files "
+        "RETURN o.handle AS handle, collect(DISTINCT f.path) AS paths, min(r.line) AS line ORDER BY line",
+        {"files": files},
+    ):
+        where = row["paths"][0] if len(row["paths"]) == 1 else f"{len(row['paths'])} of the changed files"
+        add(row["handle"], "codeowner", f"listed in CODEOWNERS for {where}")
+
+    if fn_seeds:
+        cutoff = head_ts - ACTIVE_DAYS * 86400
+        experts = db.rows(
+            "MATCH (p:Person)-[k:KNOWS]->(f:Function) WHERE f.id IN $ids "
+            "WITH p, sum(k.commits) AS commits, max(k.last_ts) AS last_ts "
+            "OPTIONAL MATCH (p)-[:AUTHORED]->(c:Commit) "
+            "RETURN p.name AS name, commits, last_ts, max(c.ts) AS active_ts "
+            "ORDER BY last_ts DESC, commits DESC",
+            {"ids": fn_seeds},
+        )
+        active = [e for e in experts if (e["active_ts"] or 0) >= cutoff]
+        for e in sorted(active, key=lambda e: (-e["commits"], -e["last_ts"]))[:2]:
+            add(e["name"], "expert", f"changed this code {_times(e['commits'])}, most recently {_month(e['last_ts'])}")
+        if not active and experts:
+            e = max(experts, key=lambda e: (e["commits"], e["last_ts"]))
+            add(
+                e["name"],
+                "former",
+                f"knows it best ({_times(e['commits'])}) but has not committed since {_month(e['active_ts'] or 0)}",
+            )
+
+    for dep in (blind or dependents)[:3]:
+        row = db.one(
+            "MATCH (p:Person)-[k:KNOWS]->(:Function {id: $id}) "
+            "RETURN p.name AS name, k.commits AS commits ORDER BY k.last_ts DESC, k.commits DESC LIMIT 1",
+            {"id": dep["id"]},
+        )
+        if row:
+            tail = "which no test reaches" if dep["test_count"] == 0 else "which depends on this code"
+            add(row["name"], "neighbour", f"knows {dep['id'].split(':', 1)[-1]}, {tail}")
+            break
+    return steps
+
+
+def _times(n: int) -> str:
+    return "once" if n == 1 else "twice" if n == 2 else f"{n} times"
+
+
+def _month(ts: int) -> str:
+    from datetime import datetime, timezone
+
+    return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%B %Y") if ts else "a long time"
+
+
 def _history(db: Store, seeds: list[str]) -> list[dict]:
     return db.rows(
         "MATCH (p:Person)-[:AUTHORED]->(c:Commit)-[:MODIFIED]->(n) WHERE n.id IN $ids "
@@ -347,7 +427,7 @@ def _history(db: Store, seeds: list[str]) -> list[dict]:
     )
 
 
-def _risk(changed, dependents, blind, tests, history, coupling) -> dict:
+def _risk(changed, dependents, blind, tests, history, coupling, notes=()) -> dict:
     """A 0-100 score with the reasons that produced it, so it can be argued with."""
     reasons: list[str] = []
     score = 0.0
@@ -379,6 +459,12 @@ def _risk(changed, dependents, blind, tests, history, coupling) -> dict:
         reasons.append(
             f"{len(hidden)} {_plural(len(hidden), 'file usually changes', 'files usually change')} "
             "alongside it with no import linking them"
+        )
+    if notes:
+        score += min(10.0, 5.0 * len(notes))
+        reasons.append(
+            f"{len(notes)} recorded {_plural(len(notes), 'decision explains', 'decisions explain')} "
+            "why this code is the way it is; read before changing it"
         )
     score = round(min(score, 100.0))
     level = "high" if score >= 60 else "medium" if score >= 30 else "low"

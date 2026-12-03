@@ -80,6 +80,7 @@ FILES_V1 = {
             assert handle('{"A": 1}') == {"a": 1}
         """,
     "pyproject.toml": "[project]\nname = 'shop'\n",
+    ".github/CODEOWNERS": "# Everything defaults to the core team.\n*  @shop/core\n/src/shop/reports.py  @carol\n",
 }
 
 
@@ -146,6 +147,14 @@ def store_path(repo: Path, tmp_path_factory) -> str:
     path = str(tmp_path_factory.mktemp("store") / "shop.rl")
     ingest(str(repo), path)
     return path
+
+
+@pytest.fixture()
+def scratch_store(store_path: str, tmp_path) -> str:
+    """A private copy of the store, for tests that write to it."""
+    path = tmp_path / "scratch.rl"
+    shutil.copyfile(store_path, path)
+    return str(path)
 
 
 @pytest.fixture()

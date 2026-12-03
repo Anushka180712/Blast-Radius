@@ -92,3 +92,20 @@ def test_http_round_trip(store_path):
         proc.wait(10)
         proc.stdout.close()
         proc.stderr.close()
+
+
+def test_decisions_recorded_while_serving_appear_on_reload(scratch_store):
+    from blast_radius import decisions
+
+    app = App(scratch_store)
+    try:
+        # The server holds the store, so this note can only reach the journal for now.
+        result = decisions.record(
+            scratch_store, decisions.Decision("Lower-case keys on purpose.", ["shop.core:normalize"])
+        )
+        assert not result["in_graph"]
+        status, page = app.radius("normalize", "3")
+        assert status == HTTPStatus.OK and "Lower-case keys on purpose." in page
+        assert "Lower-case keys on purpose." in app.home()
+    finally:
+        app.close()

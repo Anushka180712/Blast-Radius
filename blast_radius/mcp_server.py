@@ -17,7 +17,7 @@ from typing import Any, TextIO
 
 import relate
 
-from . import __version__, impact
+from . import __version__, decisions, impact
 from .diff import resolve_diff
 from .store import Store, StoreError
 
@@ -80,6 +80,38 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "record_decision",
+        "description": (
+            "Record why code is the way it is, after making or confirming a deliberate choice, so that later "
+            "blast_radius reports show it to whoever changes that code next. Write one or two plain sentences "
+            "with the reason, not a summary of the diff. Targets use the same forms as blast_radius."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "targets": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 20},
+                "text": {"type": "string", "description": "The decision and the reason for it."},
+                "author": {"type": "string", "description": "Who decided, e.g. the person you are working for."},
+                "commit": {"type": "string", "description": "The commit that carried it out, if there is one."},
+            },
+            "required": ["targets", "text"],
+        },
+    },
+    {
+        "name": "search_decisions",
+        "description": (
+            "Find recorded decisions by meaning, e.g. 'why do we retry uploads'. Returns the code each is about."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 8},
+            },
+            "required": ["query"],
+        },
+    },
+    {
         "name": "hidden_coupling",
         "description": (
             "List pairs of files that keep changing in the same commits although no import or call links them. "
@@ -95,6 +127,7 @@ TOOLS: list[dict[str, Any]] = [
 
 class Server:
     def __init__(self, store_path: str, repo: str = "."):
+        self.store_path = store_path
         self.db = Store(store_path, read_only=True)
         self.db.meta()
         self.repo = repo
@@ -104,6 +137,8 @@ class Server:
             "find_code": lambda a: impact.find(self.db, _str(a, "query"), limit=_int(a, "limit", 8, 50)),
             "hotspots": lambda a: impact.hotspots(self.db, limit=_int(a, "limit", 10, 50)),
             "hidden_coupling": lambda a: impact.hidden_coupling(self.db, limit=_int(a, "limit", 10, 50)),
+            "record_decision": self._record,
+            "search_decisions": lambda a: decisions.search(self.db, _str(a, "query"), limit=_int(a, "limit", 8, 50)),
         }
 
     def _blast_radius(self, args: dict) -> dict:
@@ -111,6 +146,28 @@ class Server:
         return impact.analyse(
             self.db, target, depth=_int(args, "depth", 3, impact.MAX_DEPTH), limit=_int(args, "limit", 10, 100)
         )
+
+    def _record(self, args: dict) -> dict:
+        targets = args.get("targets")
+        if not isinstance(targets, list) or not targets or len(targets) > 20:
+            raise ValueError("targets must be a list of 1 to 20 strings")
+        ids: list[str] = []
+        for t in targets:
+            if not isinstance(t, str):
+                raise ValueError("targets must be strings")
+            ids.extend(i for i in impact.resolve(self.db, t).ids if i not in ids)
+        note = decisions.Decision(
+            text=_str(args, "text", 2000),
+            targets=ids,
+            author=args.get("author") if isinstance(args.get("author"), str) else "",
+            commit=args.get("commit") if isinstance(args.get("commit"), str) else "",
+        )
+        # The store is open read-only here; step aside so the note can be written, then reopen.
+        self.db.close()
+        try:
+            return decisions.record(self.store_path, note)
+        finally:
+            self.db = Store(self.store_path, read_only=True)
 
     def _diff(self, args: dict) -> dict:
         rev = args.get("rev")
@@ -189,11 +246,11 @@ def _tool_result(payload: Any, is_error: bool = False) -> dict:
     return {"content": [{"type": "text", "text": json.dumps(payload, default=str)}], "isError": is_error}
 
 
-def _str(args: dict, key: str) -> str:
+def _str(args: dict, key: str, max_len: int = 500) -> str:
     value = args.get(key)
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{key} must be a non-empty string")
-    if len(value) > 500:
+    if len(value) > max_len:
         raise ValueError(f"{key} is too long")
     return value
 

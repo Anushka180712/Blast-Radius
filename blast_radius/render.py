@@ -65,6 +65,15 @@ def impact_text(r: dict, s: Style) -> str:
     for i, reason in enumerate(risk["reasons"]):
         out.append(f"  {s.dim('why' if i == 0 else '   ')}  {reason}")
 
+    notes = r.get("decisions") or {"total": 0, "items": [], "truncated": False}
+    if notes["total"]:
+        out += _section(s, "Why it is this way", notes)
+        for d in notes["items"]:
+            who = d["author"] or "someone"
+            where = "" if d["direct"] else s.dim(" (about " + ", ".join(_short(a) for a in d["about"]) + ")")
+            out += _wrap_text(d["text"], "  ", width=88)
+            out.append("  " + s.dim(f"  {who}, {_date(d['ts'])}") + where)
+
     dep = r["dependents"]
     out += _section(s, "Depends on it", dep)
     width = max([len(_short(d["id"])) for d in dep["items"]] + [10])
@@ -99,6 +108,13 @@ def impact_text(r: dict, s: Style) -> str:
             detail = s.dim("{} shared commits, {}%".format(c["commits"], round(c["confidence"] * 100)))
             out.append(f"  {c['path'].ljust(w)}  {detail}{tag}")
 
+    esc = r.get("escalation") or {"total": 0, "items": []}
+    if esc["total"]:
+        out += _section(s, "If it breaks, call", esc)
+        w = max(len(e["who"]) for e in esc["items"])
+        for e in esc["items"]:
+            out.append(f"  {e['step']}. {e['who'].ljust(w)}  {s.dim(e['why'])}")
+
     rev = r["reviewers"]
     if rev["total"]:
         out += _section(s, "Ask", rev)
@@ -115,6 +131,25 @@ def impact_text(r: dict, s: Style) -> str:
             mark = s.yellow("fix ") if h["is_fix"] else "    "
             out.append(f"  {s.dim(h['sha'])} {_date(h['ts'])} {mark}{h['subject'][:72]}")
     return "\n".join(out) + "\n"
+
+
+def _wrap_text(text: str, indent: str, width: int) -> list[str]:
+    import textwrap
+
+    return textwrap.wrap(text, width=width, initial_indent=indent, subsequent_indent=indent) or [indent]
+
+
+def decisions_text(rows: list[dict], s: Style) -> str:
+    if not rows:
+        return "no recorded decisions match\n"
+    out = []
+    for d in rows:
+        about = ", ".join(_short(a) for a in d["about"]) or "code no longer in the store"
+        score = s.dim("{:.3f}  ".format(d["score"])) if "score" in d else ""
+        out.append(f"{score}{s.bold(about)}  {s.dim((d['author'] or 'someone') + ', ' + _date(d['ts']))}")
+        out += _wrap_text(d["text"], "  ", width=88)
+        out.append("")
+    return "\n".join(out)
 
 
 def find_text(rows: list[dict], s: Style) -> str:

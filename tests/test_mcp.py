@@ -74,3 +74,18 @@ def test_serve_loop(server):
     assert replies[0] == {"jsonrpc": "2.0", "id": 1, "result": {}}
     assert replies[1]["error"]["code"] == -32700
     assert replies[2]["error"]["code"] == -32601
+
+
+def test_record_decision_round_trip(scratch_store, repo):
+    server = Server(scratch_store, repo=str(repo))
+    try:
+        is_error, data = call(server, "record_decision", targets=["normalize"], text="Lower-case keys for the API.")
+        assert not is_error and data["in_graph"]
+        is_error, data = call(server, "blast_radius", target="normalize")
+        assert data["decisions"]["items"][0]["text"] == "Lower-case keys for the API."
+        is_error, data = call(server, "search_decisions", query="lower case keys")
+        assert not is_error and data[0]["about"] == ["shop.core:normalize"]
+        is_error, data = call(server, "record_decision", targets="normalize", text="x")
+        assert is_error and data["error"] == "bad_request"
+    finally:
+        server.db.close()

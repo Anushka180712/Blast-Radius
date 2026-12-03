@@ -11,7 +11,7 @@ import webbrowser
 
 import relate
 
-from . import __version__, impact, render
+from . import __version__, decisions, impact, render
 from .diff import resolve_diff
 from .store import Store, StoreError
 
@@ -46,8 +46,16 @@ def cmd_ingest(args: argparse.Namespace) -> int:
     return 0
 
 
+def _warn_pending(db: Store) -> None:
+    n = decisions.pending(db)
+    if n:
+        noun = "decision is" if n == 1 else "decisions are"
+        log.warning("%d recorded %s not in the graph yet; run `blast sync`", n, noun)
+
+
 def cmd_impact(args: argparse.Namespace) -> int:
     with Store(_store_path(args)) as db:
+        _warn_pending(db)
         target = impact.resolve(db, args.target)
         report = impact.analyse(db, target, depth=args.depth, limit=args.limit)
     _emit(args, report, render.impact_text)
@@ -56,6 +64,7 @@ def cmd_impact(args: argparse.Namespace) -> int:
 
 def cmd_diff(args: argparse.Namespace) -> int:
     with Store(_store_path(args)) as db:
+        _warn_pending(db)
         target = resolve_diff(db, args.repo, args.rev)
         report = impact.analyse(db, target, depth=args.depth, limit=args.limit)
     _emit(args, report, render.impact_text)
@@ -86,6 +95,49 @@ def cmd_hotspots(args: argparse.Namespace) -> int:
     with Store(_store_path(args)) as db:
         rows = impact.hotspots(db, limit=args.limit)
     _emit(args, rows, render.hotspots_text)
+    return 0
+
+
+def cmd_remember(args: argparse.Namespace) -> int:
+    path = _store_path(args)
+    with Store(path) as db:
+        ids: list[str] = []
+        for t in args.target:
+            ids.extend(i for i in impact.resolve(db, t).ids if i not in ids)
+    note = decisions.Decision(text=" ".join(args.text), targets=ids, author=args.author or "", commit=args.commit or "")
+    result = decisions.record(path, note)
+    if args.json:
+        _dump(result)
+    else:
+        where = "saved"
+        if not result["in_graph"]:
+            where = "saved to the journal; the store is open elsewhere, so `blast sync` or a running explorer adds it"
+        print(f"decision {result['id']} about {', '.join(i.split(':', 1)[-1] for i in ids)} {where}")
+        print(f"journal: {result['journal']}")
+    return 0
+
+
+def cmd_why(args: argparse.Namespace) -> int:
+    with Store(_store_path(args)) as db:
+        db.meta()
+        _warn_pending(db)
+        if args.target:
+            target = impact.resolve(db, args.target)
+            rows = decisions.about(db, target.ids)
+        elif args.search:
+            rows = decisions.search(db, " ".join(args.search), limit=args.limit)
+        else:
+            rows = decisions.recent(db, limit=args.limit)
+    _emit(args, rows, render.decisions_text)
+    return 0
+
+
+def cmd_sync(args: argparse.Namespace) -> int:
+    result = decisions.sync(_store_path(args))
+    if args.json:
+        _dump(result)
+    else:
+        print(f"{result['added']} new of {result['entries']} decisions in {result['journal']}")
     return 0
 
 
@@ -186,6 +238,27 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--limit", type=int, default=15)
     common(sp)
     sp.set_defaults(func=cmd_hotspots)
+
+    sp = sub.add_parser("remember", help="record why code is the way it is, so later changes see it")
+    sp.add_argument("target", nargs="+", help="what the decision is about (as for impact); repeat for several")
+    sp.add_argument(
+        "-m", "--message", dest="text", action="append", required=True, help="the decision, in a sentence or two"
+    )
+    sp.add_argument("--author", help="who made the decision (default: left blank)")
+    sp.add_argument("--commit", help="the commit that carried it out, if any")
+    common(sp)
+    sp.set_defaults(func=cmd_remember)
+
+    sp = sub.add_parser("why", help="read recorded decisions: about a target, matching some words, or the latest")
+    sp.add_argument("target", nargs="?", help="show decisions about this code")
+    sp.add_argument("-s", "--search", nargs="+", metavar="WORDS", help="find decisions by meaning instead")
+    sp.add_argument("--limit", type=int, default=10)
+    common(sp)
+    sp.set_defaults(func=cmd_why)
+
+    sp = sub.add_parser("sync", help="bring decisions from the journal into the store")
+    common(sp)
+    sp.set_defaults(func=cmd_sync)
 
     sp = sub.add_parser("coupling", help="list files that change together with no import or call between them")
     sp.add_argument("--limit", type=int, default=15)

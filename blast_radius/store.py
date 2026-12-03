@@ -30,6 +30,8 @@ SCHEMA = [
     "CREATE INDEX commit_sha IF NOT EXISTS FOR (n:Commit) ON (n.sha)",
     "CREATE INDEX person_id IF NOT EXISTS FOR (n:Person) ON (n.id)",
     "CREATE INDEX issue_number IF NOT EXISTS FOR (n:Issue) ON (n.number)",
+    "CREATE INDEX owner_handle IF NOT EXISTS FOR (n:Owner) ON (n.handle)",
+    "CREATE INDEX decision_id IF NOT EXISTS FOR (n:Decision) ON (n.id)",
     f"CREATE VECTOR INDEX {VECTOR_INDEX} IF NOT EXISTS FOR (n:Function) ON (n.embedding) WITH [n.in_tests] "
     f"OPTIONS {{indexConfig: {{`vector.dimensions`: {DIM}, `vector.similarity_function`: 'cosine'}}}}",
 ]

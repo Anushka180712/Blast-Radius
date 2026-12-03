@@ -11,7 +11,7 @@ from collections import Counter
 from collections.abc import Iterable
 from itertools import combinations
 
-from . import gitlog
+from . import decisions, gitlog, owners
 from .embed import DIM, embed, function_text
 from .pyparse import Resolver, parse_tree
 from .store import SCHEMA_VERSION, Store
@@ -79,6 +79,7 @@ def ingest(repo: str, store_path: str, max_commits: int = 2000) -> dict:
     _remove(tmp)
     try:
         stats = _build(tmp, repo, modules, classes, funcs, calls, instantiates, resolver, commits, head)
+        stats["Decision"] = _replay_decisions(tmp, store_path)
     except BaseException:
         _remove(tmp)
         raise
@@ -90,12 +91,46 @@ def ingest(repo: str, store_path: str, max_commits: int = 2000) -> dict:
     return stats
 
 
+def _replay_decisions(tmp: str, store_path: str) -> int:
+    """Decisions live in a journal next to the store, so a rebuild keeps every one of them."""
+    entries = decisions.read_journal(decisions.journal_path(store_path))
+    if not entries:
+        return 0
+    with Store(tmp, read_only=False) as db:
+        added = decisions.write_to_graph(db, entries)
+    log.info("replayed %d decisions from %s", added, decisions.journal_path(store_path))
+    return added
+
+
+def _write_owners(db: Store, repo: str, modules) -> None:
+    path = owners.find(repo)
+    if path is None:
+        return
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        rules = owners.parse(fh.read())
+    rows = []
+    for m in modules.values():
+        handles, rule = owners.owners_of(m.path, rules)
+        rows.extend({"handle": h, "path": m.path, "rule": rule.pattern, "line": rule.line} for h in handles)
+    db.run_batched(
+        "UNWIND $rows AS row CREATE (:Owner {handle: row.handle})",
+        ({"handle": h} for h in sorted({r["handle"] for r in rows})),
+    )
+    db.run_batched(
+        "UNWIND $rows AS row MATCH (o:Owner {handle: row.handle}), (f:File {path: row.path}) "
+        "CREATE (o)-[:OWNS {rule: row.rule, line: row.line}]->(f)",
+        rows,
+    )
+    log.info("read %d ownership rules from %s", len(rules), os.path.relpath(path, repo))
+
+
 def _build(path, repo, modules, classes, funcs, calls, instantiates, resolver, commits, head) -> dict:
     with Store(path, read_only=False) as db:
         db.create_schema()
         with db.transaction():
             _write_code(db, modules, classes, funcs, calls, instantiates, resolver)
             _write_history(db, commits, modules, funcs, classes, head.get("url", ""))
+            _write_owners(db, repo, modules)
         with db.transaction():
             _derive(db)
             db.run(
@@ -347,8 +382,8 @@ def _derive(db: Store) -> None:
 
 def _stats(db: Store) -> dict:
     out = {}
-    for label in ("File", "Class", "Function", "Commit", "Person", "Issue"):
+    for label in ("File", "Class", "Function", "Commit", "Person", "Issue", "Owner"):
         out[label] = db.one(f"MATCH (n:{label}) RETURN count(n) AS n")["n"]
-    for rel in ("CALLS", "EXERCISES", "MODIFIED", "CO_CHANGES_WITH", "KNOWS"):
+    for rel in ("CALLS", "EXERCISES", "MODIFIED", "CO_CHANGES_WITH", "KNOWS", "OWNS"):
         out[rel] = db.one(f"MATCH ()-[r:{rel}]->() RETURN count(r) AS n")["n"]
     return out

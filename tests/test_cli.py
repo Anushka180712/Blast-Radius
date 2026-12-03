@@ -97,3 +97,18 @@ def test_max_risk_gate(capsys, store_path):
 def test_coupling_command(capsys, store_path):
     code, out, _ = run(capsys, "--store", store_path, "coupling", "--json")
     assert code == 0 and isinstance(json.loads(out), list)
+
+
+def test_remember_and_why(capsys, scratch_store):
+    code, out, _ = run(
+        capsys, "--store", scratch_store, "remember", "normalize", "-m", "Keys are lower-cased for the payment API."
+    )
+    assert code == 0 and "saved" in out
+    code, out, _ = run(capsys, "--store", scratch_store, "why", "normalize")
+    assert code == 0 and "payment API" in out
+    code, out, _ = run(capsys, "--store", scratch_store, "why", "--search", "payment", "--json")
+    assert json.loads(out)[0]["about"] == ["shop.core:normalize"]
+    code, out, _ = run(capsys, "--store", scratch_store, "impact", "normalize")
+    assert "Why it is this way" in out and "If it breaks, call" in out
+    code, out, _ = run(capsys, "--store", scratch_store, "sync", "--json")
+    assert code == 0 and json.loads(out)["added"] == 0

@@ -17,7 +17,11 @@ def test_store_contents(db):
     assert people == {"Alice Example", "Bob Example"}
     # Addresses are never written; only a one-way key.
     assert db.one("MATCH (p:Person) WHERE p.id = $id RETURN p.id AS id", {"id": person_id("bob@example.com", "")})
-    assert not db.rows("MATCH (n) WHERE any(k IN keys(n) WHERE toString(n[k]) CONTAINS '@') RETURN n LIMIT 1")
+    assert not db.rows(
+        "MATCH (n) WHERE NOT n:Owner AND any(k IN keys(n) WHERE toString(n[k]) CONTAINS '@') RETURN n LIMIT 1"
+    )
+    # CODEOWNERS handles are public names like @carol; owners given as email addresses are dropped.
+    assert all(r["h"].startswith("@") for r in db.rows("MATCH (o:Owner) RETURN o.handle AS h"))
 
 
 @pytest.mark.parametrize(
@@ -154,3 +158,18 @@ def test_hidden_coupling_skips_tests_and_linked_files(db):
 def test_summary(db):
     s = impact.summary(db)
     assert s["functions"] >= 8 and s["commits"] == 5 and s["people"] == 2
+
+
+def test_escalation_starts_with_codeowners(db):
+    steps = impact.analyse(db, impact.resolve(db, "monthly"))["escalation"]["items"]
+    assert steps[0] == {
+        "step": 1,
+        "who": "@carol",
+        "kind": "codeowner",
+        "why": "listed in CODEOWNERS for src/shop/reports.py",
+    }
+    assert [s["step"] for s in steps] == list(range(1, len(steps) + 1))
+    assert len({s["who"] for s in steps}) == len(steps)
+    core = impact.analyse(db, impact.resolve(db, "normalize"))["escalation"]["items"]
+    assert core[0]["who"] == "@shop/core"
+    assert any(s["kind"] in ("expert", "former") for s in core)
