@@ -1,0 +1,134 @@
+import pytest
+
+from blast_radius import impact
+from blast_radius.ingest import person_id
+from blast_radius.store import Store, StoreError
+
+
+def ids(block):
+    return [item["id"] for item in block["items"]]
+
+
+def test_store_contents(db):
+    meta = db.meta()
+    assert meta["name"].startswith("shop")
+    assert meta["commits_read"] == 5
+    people = {r["name"] for r in db.rows("MATCH (p:Person) RETURN p.name AS name")}
+    assert people == {"Alice Example", "Bob Example"}
+    # Addresses are never written; only a one-way key.
+    assert db.one("MATCH (p:Person) WHERE p.id = $id RETURN p.id AS id", {"id": person_id("bob@example.com", "")})
+    assert not db.rows("MATCH (n) WHERE any(k IN keys(n) WHERE toString(n[k]) CONTAINS '@') RETURN n LIMIT 1")
+
+
+@pytest.mark.parametrize(
+    "query, expected",
+    [
+        ("shop.core:normalize", ["shop.core:normalize"]),
+        ("normalize", ["shop.core:normalize"]),
+        ("Store.save", ["shop.core:Store.save"]),
+        ("src/shop/core.py:6", ["shop.core:parse"]),
+        ("shop/core.py:6", ["shop.core:parse"]),
+    ],
+)
+def test_resolve_forms(db, query, expected):
+    assert impact.resolve(db, query).ids == expected
+
+
+def test_resolve_file_and_class(db):
+    assert set(impact.resolve(db, "src/shop/api.py").ids) == {
+        "shop.api:handle",
+        "shop.api:checkout",
+        "shop.api:Session.commit",
+    }
+    target = impact.resolve(db, "FileStore")
+    assert target.kind == "class"
+    assert target.ids == ["shop.core:FileStore", "shop.core:FileStore._write"]
+
+
+def test_resolve_errors_are_actionable(db):
+    with pytest.raises(impact.TargetError) as err:
+        impact.resolve(db, "_write")
+    assert err.value.code == "ambiguous_target"
+    assert {c["id"] for c in err.value.candidates} == {"shop.core:Store._write", "shop.core:FileStore._write"}
+
+    with pytest.raises(impact.TargetError) as err:
+        impact.resolve(db, "summarise monthly orders")
+    assert err.value.code == "target_not_found"
+    assert err.value.candidates[0]["id"] == "shop.reports:monthly"
+
+    with pytest.raises(impact.TargetError) as err:
+        impact.resolve(db, "   ")
+    assert err.value.code == "empty_target"
+
+
+def test_dependents_tests_and_blind_spots(db):
+    report = impact.analyse(db, impact.resolve(db, "normalize"))
+    deps = {d["id"]: d for d in report["dependents"]["items"]}
+    assert deps["shop.core:parse"]["depth"] == 1
+    assert deps["shop.reports:monthly"]["depth"] == 1
+    assert deps["shop.api:handle"]["depth"] == 2
+    assert deps["shop.api:handle"]["via"] == ["shop.api:handle", "shop.core:parse", "shop.core:normalize"]
+    assert deps["shop.reports:yearly"]["depth"] == 2
+    assert ids(report["tests"]) == ["tests.test_api:test_handle"]
+    assert report["tests"]["items"][0]["depth"] == 3
+    assert report["tests"]["command"] == "pytest tests/test_api.py::test_handle"
+    blind = set(ids(report["blind_spots"]))
+    assert {"shop.reports:monthly", "shop.reports:yearly", "shop.api:checkout"} <= blind
+    assert "shop.core:parse" not in blind
+
+
+def test_ranking_prefers_near_dependents(db):
+    report = impact.analyse(db, impact.resolve(db, "normalize"))
+    scores = [d["score"] for d in report["dependents"]["items"]]
+    assert scores == sorted(scores, reverse=True)
+    depths = [d["depth"] for d in report["dependents"]["items"]]
+    assert depths[0] == 1
+
+
+def test_history_ownership_and_coupling(db):
+    report = impact.analyse(db, impact.resolve(db, "parse"))
+    assert report["reviewers"]["items"][0]["name"] == "Bob Example"
+    assert report["reviewers"]["items"][0]["commits"] == 3
+    assert [h["is_fix"] for h in report["history"]["items"]][:3] == [True, True, True]
+    assert report["history"]["items"][0]["refs"] == [{"number": 12, "url": ""}]  # no remote, so no link
+    coupled = {c["path"]: c for c in report["co_change"]["items"]}
+    assert coupled["tests/test_api.py"]["commits"] == 4  # three fixes plus the initial import
+    assert coupled["tests/test_api.py"]["hidden"] is False  # the test calls into the file
+
+
+def test_override_counts_as_dependency(db):
+    report = impact.analyse(db, impact.resolve(db, "FileStore._write"))
+    assert "shop.core:Store.save" in ids(report["dependents"])
+
+
+def test_class_target_includes_instantiation(db):
+    report = impact.analyse(db, impact.resolve(db, "FileStore"))
+    assert "shop.api:handle" in ids(report["dependents"])
+
+
+def test_limits_and_truncation(db):
+    report = impact.analyse(db, impact.resolve(db, "normalize"), limit=1)
+    assert len(report["dependents"]["items"]) == 1
+    assert report["dependents"]["truncated"] is True
+    assert report["dependents"]["total"] > 1
+
+
+def test_risk_explains_itself(db):
+    quiet = impact.analyse(db, impact.resolve(db, "yearly"))
+    busy = impact.analyse(db, impact.resolve(db, "normalize"))
+    assert busy["risk"]["score"] > quiet["risk"]["score"]
+    assert all(isinstance(r, str) and r for r in busy["risk"]["reasons"])
+    assert busy["risk"]["level"] in {"low", "medium", "high"}
+
+
+def test_find_and_hotspots(db):
+    assert impact.find(db, "monthly report summary", limit=3)[0]["id"] == "shop.reports:monthly"
+    assert all(not r["id"].startswith("tests.") for r in impact.find(db, "handle", limit=20))
+    spots = impact.hotspots(db, limit=5)
+    assert any(s["id"] == "shop.reports:monthly" and s["test_count"] == 0 for s in spots)
+    assert all(s["fan_in"] > 0 for s in spots)
+
+
+def test_missing_store(tmp_path):
+    with pytest.raises(StoreError):
+        Store(str(tmp_path / "missing.rl"))
