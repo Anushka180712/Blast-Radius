@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>click._compat:term_len - blast radius</title>
+<style>
+  :root {
+    --bg: #faf9f6;
+    --surface: #ffffff;
+    --ink: #1f2124;
+    --soft: #4a4d52;
+    --muted: #8a8d92;
+    --rule: #ebe8e1;
+    --rule-strong: #d9d5cb;
+    --accent: #cf4f1c;
+    --accent-wash: #fbeee7;
+    --amber: #b57614;
+    --green: #2f7a4b;
+    --test: #7d8b39;
+    --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--bg); color: var(--ink); font: 14px/1.55 var(--sans); -webkit-font-smoothing: antialiased; }
+  button { font: inherit; color: inherit; }
+
+  .top { display: flex; align-items: center; justify-content: space-between; height: 56px; padding: 0 28px;
+         border-bottom: 1px solid var(--rule); background: var(--surface); }
+  .mark { display: flex; align-items: center; gap: 10px; font-weight: 600; letter-spacing: -.01em; }
+  .mark svg { display: block; }
+  .crumb { color: var(--muted); font: 12.5px var(--mono); }
+
+  .layout { display: grid; grid-template-columns: minmax(360px, 440px) 1fr; height: calc(100% - 56px); }
+  .report { overflow-y: auto; padding: 32px 32px 64px; border-right: 1px solid var(--rule); background: var(--surface); }
+  .eyebrow { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .title { font: 600 19px/1.35 var(--mono); letter-spacing: -.01em; margin: 0; word-break: break-word; }
+  .loc { color: var(--muted); font: 12.5px var(--mono); margin-top: 4px; word-break: break-all; }
+
+  .risk { margin: 28px 0 8px; }
+  .risk-head { display: flex; align-items: baseline; justify-content: space-between; }
+  .risk-score { font: 600 30px/1 var(--sans); letter-spacing: -.02em; }
+  .risk-score small { font-size: 14px; font-weight: 400; color: var(--muted); margin-left: 2px; }
+  .risk-level { font-size: 13px; font-weight: 500; }
+  .meter { position: relative; height: 6px; border-radius: 3px; background: var(--rule); margin-top: 12px; overflow: hidden; }
+  .meter span { position: absolute; inset: 0 auto 0 0; border-radius: 3px; }
+  .high { color: var(--accent); } .medium { color: var(--amber); } .low { color: var(--green); }
+  .fill-high { background: var(--accent); } .fill-medium { background: var(--amber); } .fill-low { background: var(--green); }
+  .reasons { list-style: none; margin: 16px 0 0; padding: 0; color: var(--soft); }
+  .reasons li { padding-left: 16px; position: relative; margin: 6px 0; }
+  .reasons li::before { content: ""; position: absolute; left: 2px; top: .75em; width: 6px; height: 1px; background: var(--muted); }
+
+  .facts { display: grid; grid-template-columns: repeat(4, 1fr); margin: 28px 0 8px; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+  .fact { padding: 14px 0 12px; }
+  .fact + .fact { padding-left: 14px; border-left: 1px solid var(--rule); }
+  .fact b { display: block; font: 600 20px/1.1 var(--sans); }
+  .fact span { font-size: 12px; color: var(--muted); }
+  .fact.alert b { color: var(--accent); }
+
+  section.block { margin-top: 30px; }
+  .block h2 { font-size: 13px; font-weight: 600; margin: 0 0 10px; display: flex; justify-content: space-between; align-items: baseline; }
+  .block h2 small { font-weight: 400; color: var(--muted); font-size: 12px; }
+  .list { list-style: none; margin: 0; padding: 0; }
+  .item { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 0;
+          border-top: 1px solid var(--rule); cursor: default; }
+  .item:first-child { border-top: 0; }
+  .item[hidden] { display: none; }
+  .item .name { font: 12.5px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .name.plain { font: 13px var(--sans); }
+  .item .meta { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .item.active .name { color: var(--accent); }
+  .tag { font-size: 11px; font-weight: 500; color: var(--accent); background: var(--accent-wash); padding: 1px 7px; border-radius: 10px; }
+  .more { margin-top: 6px; background: none; border: 0; padding: 4px 0; color: var(--soft); font-size: 12.5px; cursor: pointer;
+          text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 3px; }
+  .more:hover { color: var(--ink); }
+  .note { color: var(--muted); font-size: 12.5px; margin: 8px 0 0; }
+  .cmd { background: var(--bg); border: 1px solid var(--rule); border-radius: 8px; padding: 12px 14px; }
+  .cmd code { display: block; font: 12px/1.6 var(--mono); white-space: pre-wrap; word-break: break-all; color: var(--soft); max-height: 7.2em; overflow: auto; }
+  .copy { margin-top: 10px; border: 1px solid var(--rule-strong); background: var(--surface); border-radius: 6px; padding: 4px 10px;
+          font-size: 12px; cursor: pointer; }
+  .copy:hover { border-color: var(--soft); }
+  .sha { font: 11.5px var(--mono); color: var(--muted); margin-right: 8px; }
+  .fix { font-size: 11px; color: var(--amber); margin-left: 6px; }
+
+  .canvas { position: relative; overflow: hidden; }
+  .canvas svg { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  .canvas svg.dragging { cursor: grabbing; }
+  .toolbar { position: absolute; top: 18px; right: 20px; display: flex; gap: 8px; }
+  .seg { display: inline-flex; background: var(--surface); border: 1px solid var(--rule-strong); border-radius: 8px; padding: 2px; }
+  .seg button { border: 0; background: none; padding: 5px 12px; border-radius: 6px; font-size: 12.5px; color: var(--soft); cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+  .ghost { background: var(--surface); border: 1px solid var(--rule-strong); border-radius: 8px; padding: 5px 12px; font-size: 12.5px; color: var(--soft); cursor: pointer; }
+  .ghost:hover, .seg button:hover { color: var(--ink); }
+  .seg button[aria-pressed="true"]:hover { color: #fff; }
+  .legend { position: absolute; left: 24px; bottom: 18px; display: flex; gap: 18px; font-size: 12px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 7px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  .card { position: absolute; left: 24px; top: 18px; max-width: 420px; background: var(--surface); border: 1px solid var(--rule);
+          border-radius: 10px; padding: 12px 14px; box-shadow: 0 6px 24px rgba(31, 33, 36, .06); font-size: 12.5px; display: none; }
+  .card b { font: 600 12.5px var(--mono); word-break: break-all; }
+  .card .path { font: 12px var(--mono); color: var(--muted); margin-top: 2px; word-break: break-all; }
+  .card .line { margin-top: 8px; color: var(--soft); }
+  .card .chain { margin-top: 6px; font: 11.5px/1.6 var(--mono); color: var(--muted); }
+
+  .ring { fill: none; stroke: var(--rule); }
+  .ring-label { fill: var(--muted); font: 12px var(--sans); }
+  .edge { fill: none; stroke: var(--rule-strong); stroke-width: 1.2; }
+  .edge.test { stroke: var(--test); stroke-opacity: .35; stroke-width: 1; }
+  .node { cursor: pointer; outline: none; }
+  .node circle { stroke: var(--surface); stroke-width: 2; }
+  .node.target circle { fill: var(--accent); }
+  .node.dependent circle { fill: var(--ink); }
+  .node.untested circle { fill: var(--surface); stroke: var(--accent); stroke-width: 1.6; }
+  .node.test rect { fill: var(--test); }
+  .node text { font: 12.5px var(--mono); fill: var(--soft); paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
+  .node.target text { fill: var(--ink); font-weight: 600; }
+  .node.test text { fill: var(--muted); }
+  .node text.hover-only { display: none; }
+  svg.focus .edge, svg.focus .node { opacity: .14; transition: opacity .12s; }
+  svg.focus .on { opacity: 1; }
+  svg.focus .edge.on { stroke: var(--ink); stroke-width: 1.6; }
+  svg.focus .edge.test.on { stroke: var(--test); stroke-opacity: 1; }
+  svg.focus .node.on text.hover-only { display: inline; }
+  .tests-off .test { display: none; }
+
+  @media (max-width: 960px) {
+    .layout { grid-template-columns: 1fr; grid-template-rows: auto 75vh; height: auto; }
+    .report { border-right: 0; border-bottom: 1px solid var(--rule); }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="mark">
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="8" fill="none" stroke="#d9d5cb"/><circle cx="9" cy="9" r="4.5" fill="none" stroke="#b9b3a6"/><circle cx="9" cy="9" r="2" fill="#cf4f1c"/></svg>
+    Blast Radius
+  </div>
+  <div class="crumb" id="crumb"></div>
+</header>
+<div class="layout">
+  <main class="report" id="report"></main>
+  <section class="canvas tests-off" id="canvas">
+    <svg id="svg" role="img" aria-label="Code that depends on the change, arranged by distance"></svg>
+    <div class="card" id="card"></div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="What to draw">
+        <button type="button" data-mode="callers" aria-pressed="true">Callers</button>
+        <button type="button" data-mode="tests" aria-pressed="false">Callers and tests</button>
+      </div>
+      <button type="button" class="ghost" id="reset">Reset view</button>
+    </div>
+    <div class="legend">
+      <span><i class="dot" style="background:var(--accent)"></i>Changed</span>
+      <span><i class="dot" style="background:var(--ink)"></i>Depends on it</span>
+      <span><i class="dot" style="border:1.6px solid var(--accent)"></i>No test reaches it</span>
+      <span><i class="dot" style="background:var(--test);border-radius:2px"></i>Test</span>
+    </div>
+  </section>
+</div>
+<script id="data" type="application/json">{"report":{"target":{"query":"click._compat:term_len","kind":"function","functions":1,"changed":{"total":1,"items":[{"id":"click._compat:term_len","path":"src/click/_compat.py","lineno":536,"signature":"term_len(x: str) -> int","fan_in":6,"test_count":22,"churn":3,"fix_commits":0}],"truncated":false}},"repo":{"name":"click","head":"08b803cf32ce"},"risk":{"score":47,"level":"medium","reasons":["22 functions depend on this code","8 of them are not reached by any test","1 file usually changes alongside it with no import linking them"]},"dependents":{"total":22,"items":[{"id":"click._termui_impl:ProgressBar.render_progress","path":"src/click/_termui_impl.py","lineno":250,"depth":1,"confidence":1.0,"fan_in":5,"test_count":0,"via":["click._termui_impl:ProgressBar.render_progress","click._compat:term_len"],"score":1.1},{"id":"click.formatting:HelpFormatter.write_dl","path":"src/click/formatting.py","lineno":238,"depth":1,"confidence":1.0,"fan_in":3,"test_count":3,"via":["click.formatting:HelpFormatter.write_dl","click._compat:term_len"],"score":1.06},{"id":"click.formatting:wrap_text","path":"src/click/formatting.py","lineno":31,"depth":1,"confidence":1.0,"fan_in":3,"test_count":18,"via":["click.formatting:wrap_text","click._compat:term_len"],"score":1.06},{"id":"click.formatting:HelpFormatter.write_usage","path":"src/click/formatting.py","lineno":167,"depth":1,"confidence":1.0,"fan_in":1,"test_count":7,"via":["click.formatting:HelpFormatter.write_usage","click._compat:term_len"],"score":1.02},{"id":"click.formatting:measure_table","path":"src/click/formatting.py","lineno":14,"depth":1,"confidence":1.0,"fan_in":1,"test_count":2,"via":["click.formatting:measure_table","click._compat:term_len"],"score":1.02},{"id":"click._textwrap:TextWrapper._wrap_chunks","path":"src/click/_textwrap.py","lineno":20,"depth":1,"confidence":1.0,"fan_in":0,"test_count":0,"via":["click._textwrap:TextWrapper._wrap_chunks","click._compat:term_len"],"score":1.0},{"id":"click.core:Command.format_options","path":"src/click/core.py","lineno":1319,"depth":2,"confidence":1.0,"fan_in":2,"test_count":5,"via":["click.core:Command.format_options","click.formatting:HelpFormatter.write_dl","click._compat:term_len"],"score":0.624},{"id":"click.core:Command.format_usage","path":"src/click/core.py","lineno":1182,"depth":2,"confidence":1.0,"fan_in":2,"test_count":5,"via":["click.core:Command.format_usage","click.formatting:HelpFormatter.write_usage","click._compat:term_len"],"score":0.624},{"id":"click.formatting:HelpFormatter.write_text","path":"src/click/formatting.py","lineno":222,"depth":2,"confidence":1.0,"fan_in":2,"test_count":11,"via":["click.formatting:HelpFormatter.write_text","click.formatting:wrap_text","click._compat:term_len"],"score":0.624},{"id":"click._termui_impl:ProgressBar.generator","path":"src/click/_termui_impl.py","lineno":349,"depth":2,"confidence":1.0,"fan_in":1,"test_count":0,"via":["click._termui_impl:ProgressBar.generator","click._termui_impl:ProgressBar.render_progress","click._compat:term_len"],"score":0.612},{"id":"click._termui_impl:ProgressBar.render_finish","path":"src/click/_termui_impl.py","lineno":142,"depth":2,"confidence":1.0,"fan_in":1,"test_count":0,"via":["click._termui_impl:ProgressBar.render_finish","click._termui_impl:ProgressBar.render_progress","click._compat:term_len"],"score":0.612},{"id":"click._termui_impl:ProgressBar.update","path":"src/click/_termui_impl.py","lineno":318,"depth":2,"confidence":1.0,"fan_in":1,"test_count":0,"via":["click._termui_impl:ProgressBar.update","click._termui_impl:ProgressBar.render_progress","click._compat:term_len"],"score":0.612},{"id":"click.core:Command.format_arguments","path":"src/click/core.py","lineno":1331,"depth":2,"confidence":1.0,"fan_in":1,"test_count":5,"via":["click.core:Command.format_arguments","click.formatting:HelpFormatter.write_dl","click._compat:term_len"],"score":0.612},{"id":"click.core:Group.format_commands","path":"src/click/core.py","lineno":2001,"depth":2,"confidence":1.0,"fan_in":1,"test_count":2,"via":["click.core:Group.format_commands","click.formatting:HelpFormatter.write_dl","click._compat:term_len"],"score":0.612},{"id":"click._termui_impl:ProgressBar.__enter__","path":"src/click/_termui_impl.py","lineno":115,"depth":2,"confidence":1.0,"fan_in":0,"test_count":0,"via":["click._termui_impl:ProgressBar.__enter__","click._termui_impl:ProgressBar.render_progress","click._compat:term_len"],"score":0.6},{"id":"click._termui_impl:ProgressBar.__iter__","path":"src/click/_termui_impl.py","lineno":128,"depth":2,"confidence":1.0,"fan_in":0,"test_count":0,"via":["click._termui_impl:ProgressBar.__iter__","click._termui_impl:ProgressBar.render_progress","click._compat:term_len"],"score":0.6},{"id":"click.core:Command.get_usage","path":"src/click/core.py","lineno":1117,"depth":3,"confidence":1.0,"fan_in":2,"test_count":1,"via":["click.core:Command.get_usage","click.core:Command.format_usage","click.formatting:HelpFormatter.write_usage","click._compat:term_len"],"score":0.374},{"id":"click.core:Command.format_epilog","path":"src/click/core.py","lineno":1344,"depth":3,"confidence":1.0,"fan_in":1,"test_count":5,"via":["click.core:Command.format_epilog","click.formatting:HelpFormatter.write_text","click.formatting:wrap_text","click._compat:term_len"],"score":0.367},{"id":"click.core:Command.format_help","path":"src/click/core.py","lineno":1282,"depth":3,"confidence":1.0,"fan_in":1,"test_count":7,"via":["click.core:Command.format_help","click.core:Command.format_options","click.formatting:HelpFormatter.write_dl","click._compat:term_len"],"score":0.367},{"id":"click.core:Command.format_help_text","path":"src/click/core.py","lineno":1301,"depth":3,"confidence":1.0,"fan_in":1,"test_count":5,"via":["click.core:Command.format_help_text","click.formatting:HelpFormatter.write_text","click.formatting:wrap_text","click._compat:term_len"],"score":0.367},{"id":"click.core:Group.format_options","path":"src/click/core.py","lineno":1997,"depth":3,"confidence":1.0,"fan_in":1,"test_count":5,"via":["click.core:Group.format_options","click.core:Group.format_commands","click.formatting:HelpFormatter.write_dl","click._compat:term_len"],"score":0.367},{"id":"click._termui_impl:ProgressBar.__exit__","path":"src/click/_termui_impl.py","lineno":120,"depth":3,"confidence":1.0,"fan_in":0,"test_count":0,"via":["click._termui_impl:ProgressBar.__exit__","click._termui_impl:ProgressBar.render_finish","click._termui_impl:ProgressBar.render_progress","click._compat:term_len"],"score":0.36}],"truncated":false},"tests":{"total":22,"items":[{"id":"tests.test_compat:test_strip_ansi_leaves_plain_text","path":"tests/test_compat.py","name":"test_strip_ansi_leaves_plain_text","qualname":"test_strip_ansi_leaves_plain_text","lineno":182,"depth":1,"covers":1},{"id":"tests.test_compat:test_strip_ansi_mixed_content","path":"tests/test_compat.py","name":"test_strip_ansi_mixed_content","qualname":"test_strip_ansi_mixed_content","lineno":141,"depth":1,"covers":1},{"id":"tests.test_compat:test_strip_ansi_removes_full_sequence","path":"tests/test_compat.py","name":"test_strip_ansi_removes_full_sequence","qualname":"test_strip_ansi_removes_full_sequence","lineno":123,"depth":1,"covers":1},{"id":"tests.test_compat:test_term_len","path":"tests/test_compat.py","name":"test_term_len","qualname":"test_term_len","lineno":223,"depth":1,"covers":1},{"id":"tests.test_formatting:test_help_formatter_keeps_words_whole","path":"tests/test_formatting.py","name":"test_help_formatter_keeps_words_whole","qualname":"test_help_formatter_keeps_words_whole","lineno":713,"depth":2,"covers":1},{"id":"tests.test_formatting:test_help_formatter_write_usage","path":"tests/test_formatting.py","name":"test_help_formatter_write_usage","qualname":"test_help_formatter_write_usage","lineno":575,"depth":2,"covers":1},{"id":"tests.test_formatting:test_help_formatter_write_usage_keeps_arguments_whole","path":"tests/test_formatting.py","name":"test_help_formatter_write_usage_keeps_arguments_whole","qualname":"test_help_formatter_write_usage_keeps_arguments_whole","lineno":661,"depth":2,"covers":1},{"id":"tests.test_formatting:test_help_formatter_write_usage_without_args_styled_prefix","path":"tests/test_formatting.py","name":"test_help_formatter_write_usage_without_args_styled_prefix","qualname":"test_help_formatter_write_usage_without_args_styled_prefix","lineno":648,"depth":2,"covers":1},{"id":"tests.test_formatting:test_wrap_text_keeps_words_whole","path":"tests/test_formatting.py","name":"test_wrap_text_keeps_words_whole","qualname":"test_wrap_text_keeps_words_whole","lineno":498,"depth":2,"covers":1},{"id":"tests.test_formatting:test_wrap_text_rejects_width_below_one","path":"tests/test_formatting.py","name":"test_wrap_text_rejects_width_below_one","qualname":"test_wrap_text_rejects_width_below_one","lineno":530,"depth":2,"covers":1},{"id":"tests.test_formatting:test_wrap_text_visible_width","path":"tests/test_formatting.py","name":"test_wrap_text_visible_width","qualname":"test_wrap_text_visible_width","lineno":438,"depth":2,"covers":1},{"id":"tests.test_formatting:test_wrap_under_indent_wider_than_width_returns","path":"tests/test_formatting.py","name":"test_wrap_under_indent_wider_than_width_returns","qualname":"test_wrap_under_indent_wider_than_width_returns","lineno":536,"depth":2,"covers":1},{"id":"tests.test_formatting:test_write_usage_styled_prefix_keeps_arguments_on_one_line","path":"tests/test_formatting.py","name":"test_write_usage_styled_prefix_keeps_arguments_on_one_line","qualname":"test_write_usage_styled_prefix_keeps_arguments_on_one_line","lineno":561,"depth":2,"covers":1},{"id":"tests.test_formatting:test_help_formatter_write_text","path":"tests/test_formatting.py","name":"test_help_formatter_write_text","qualname":"test_help_formatter_write_text","lineno":428,"depth":3,"covers":1},{"id":"tests.test_termui:test_edit_pathlib","path":"tests/test_termui.py","name":"test_edit_pathlib","qualname":"test_edit_pathlib","lineno":451,"depth":3,"covers":1},{"id":"tests.test_termui:test_pipepager_less_detection_case_insensitive_on_windows","path":"tests/test_termui.py","name":"test_pipepager_less_detection_case_insensitive_on_windows","qualname":"test_pipepager_less_detection_case_insensitive_on_windows","lineno":805,"depth":3,"covers":1},{"id":"tests.test_termui:test_pipepager_less_detection_matches_stem","path":"tests/test_termui.py","name":"test_pipepager_less_detection_matches_stem","qualname":"test_pipepager_less_detection_matches_stem","lineno":776,"depth":3,"covers":1},{"id":"tests.test_types.test_Path:test_path_resolve_symlink","path":"tests/test_types/test_Path.py","name":"test_path_resolve_symlink","qualname":"test_path_resolve_symlink","lineno":50,"depth":3,"covers":1},{"id":"tests.test_utils.test_open_file:test_open_file","path":"tests/test_utils/test_open_file.py","name":"test_open_file","qualname":"test_open_file","lineno":11,"depth":3,"covers":1},{"id":"tests.test_utils.test_open_file:test_open_file_atomic_permissions_existing_file","path":"tests/test_utils/test_open_file.py","name":"test_open_file_atomic_permissions_existing_file","qualname":"test_open_file_atomic_permissions_existing_file","lineno":83,"depth":3,"covers":1},{"id":"tests.test_utils.test_open_file:test_open_file_respects_ignore","path":"tests/test_utils/test_open_file.py","name":"test_open_file_respects_ignore","qualname":"test_open_file_respects_ignore","lineno":59,"depth":3,"covers":1},{"id":"tests.test_commands:test_custom_parser","path":"tests/test_commands.py","name":"test_custom_parser","qualname":"test_custom_parser","lineno":144,"depth":4,"covers":1}],"truncated":false,"command":"pytest tests/test_compat.py::test_strip_ansi_leaves_plain_text tests/test_compat.py::test_strip_ansi_mixed_content tests/test_compat.py::test_strip_ansi_removes_full_sequence tests/test_compat.py::test_term_len"},"blind_spots":{"total":8,"items":[{"id":"click._termui_impl:ProgressBar.render_progress","path":"src/click/_termui_impl.py","lineno":250,"depth":1,"confidence":1.0,"fan_in":5,"test_count":0,"via":["click._termui_impl:ProgressBar.render_progress","click._compat:term_len"],"score":1.1},{"id":"click._textwrap:TextWrapper._wrap_chunks","path":"src/click/_textwrap.py","lineno":20,"depth":1,"confidence":1.0,"fan_in":0,"test_count":0,"via":["click._textwrap:TextWrapper._wrap_chunks","click._compat:term_len"],"score":1.0},{"id":"click._termui_impl:ProgressBar.generator","path":"src/click/_termui_impl.py","lineno":349,"depth":2,"confidence":1.0,"fan_in":1,"test_count":0,"via":["click._termui_impl:ProgressBar.generator","click._termui_impl:ProgressBar.render_progress","click._compat:term_len"],"score":0.612},{"id":"click._termui_impl:ProgressBar.render_finish","path":"src/click/_termui_impl.py","lineno":142,"depth":2,"confidence":1.0,"fan_in":1,"test_count":0,"via":["click._termui_impl:ProgressBar.render_finish","click._termui_impl:ProgressBar.render_progress","click._compat:term_len"],"score":0.612},{"id":"click._termui_impl:ProgressBar.update","path":"src/click/_termui_impl.py","lineno":318,"depth":2,"confidence":1.0,"fan_in":1,"test_count":0,"via":["click._termui_impl:ProgressBar.update","click._termui_impl:ProgressBar.render_progress","click._compat:term_len"],"score":0.612},{"id":"click._termui_impl:ProgressBar.__enter__","path":"src/click/_termui_impl.py","lineno":115,"depth":2,"confidence":1.0,"fan_in":0,"test_count":0,"via":["click._termui_impl:ProgressBar.__enter__","click._termui_impl:ProgressBar.render_progress","click._compat:term_len"],"score":0.6},{"id":"click._termui_impl:ProgressBar.__iter__","path":"src/click/_termui_impl.py","lineno":128,"depth":2,"confidence":1.0,"fan_in":0,"test_count":0,"via":["click._termui_impl:ProgressBar.__iter__","click._termui_impl:ProgressBar.render_progress","click._compat:term_len"],"score":0.6},{"id":"click._termui_impl:ProgressBar.__exit__","path":"src/click/_termui_impl.py","lineno":120,"depth":3,"confidence":1.0,"fan_in":0,"test_count":0,"via":["click._termui_impl:ProgressBar.__exit__","click._termui_impl:ProgressBar.render_finish","click._termui_impl:ProgressBar.render_progress","click._compat:term_len"],"score":0.36}],"truncated":false,"note":"code in the blast radius that no test reaches through the call graph"},"co_change":{"total":5,"items":[{"path":"src/click/utils.py","with_file":"src/click/_compat.py","commits":40,"confidence":0.328,"is_test":false,"hidden":false},{"path":"src/click/_termui_impl.py","with_file":"src/click/_compat.py","commits":37,"confidence":0.303,"is_test":false,"hidden":false},{"path":"src/click/core.py","with_file":"src/click/_compat.py","commits":33,"confidence":0.27,"is_test":false,"hidden":true},{"path":"src/click/termui.py","with_file":"src/click/_compat.py","commits":31,"confidence":0.254,"is_test":false,"hidden":false},{"path":"src/click/types.py","with_file":"src/click/_compat.py","commits":29,"confidence":0.238,"is_test":false,"hidden":false}],"truncated":false},"reviewers":{"total":21,"items":[{"name":"Kevin Deldycke","score":3.207,"commits":13,"last_ts":1794653789,"knows":["click.formatting:wrap_text","click._textwrap:TextWrapper._wrap_chunks","click.core:Command.format_arguments"]},{"name":"David Lord","score":2.427,"commits":55,"last_ts":1692550546,"knows":["click.formatting:HelpFormatter.write_dl","click.formatting:HelpFormatter.write_usage","click.formatting:wrap_text"]},{"name":"Yuri Shevtsov","score":0.444,"commits":3,"last_ts":1779155280,"knows":["click.core:Command.format_options","click.core:Command.format_arguments","click.core:Command.format_help"]},{"name":"Eric Platon","score":0.379,"commits":2,"last_ts":1778215328,"knows":["click.formatting:HelpFormatter.write_usage","click.core:Command.format_help_text"]},{"name":"bhuffman-usgs","score":0.313,"commits":3,"last_ts":1730639525,"knows":["click._termui_impl:ProgressBar.render_progress","click._termui_impl:ProgressBar.render_finish","click._termui_impl:ProgressBar.generator"]}],"truncated":true},"history":{"total":3,"items":[{"sha":"0103c9570","subject":"add typing annotations","ts":1619192327,"is_fix":false,"author":"David Lord","refs":[]},{"sha":"5cf7f2ddf","subject":"Added support for explicit color control.","ts":1408107802,"is_fix":false,"author":"Armin Ronacher","refs":[]},{"sha":"da0a16473","subject":"Moved textwrap functions into a delayed import to speed up execution time if help is not needed.","ts":1401547781,"is_fix":false,"author":"Armin Ronacher","refs":[]}],"truncated":false}},"graph":{"nodes":[{"id":"click._compat:term_len","kind":"target","ring":0,"path":"src/click/_compat.py","line":536,"tests":22},{"id":"click._termui_impl:ProgressBar.render_progress","kind":"dependent","ring":1,"path":"src/click/_termui_impl.py","line":250,"tests":0,"score":1.1,"parent":"click._compat:term_len"},{"id":"click.formatting:HelpFormatter.write_dl","kind":"dependent","ring":1,"path":"src/click/formatting.py","line":238,"tests":3,"score":1.06,"parent":"click._compat:term_len"},{"id":"click.formatting:wrap_text","kind":"dependent","ring":1,"path":"src/click/formatting.py","line":31,"tests":18,"score":1.06,"parent":"click._compat:term_len"},{"id":"click.formatting:HelpFormatter.write_usage","kind":"dependent","ring":1,"path":"src/click/formatting.py","line":167,"tests":7,"score":1.02,"parent":"click._compat:term_len"},{"id":"click.formatting:measure_table","kind":"dependent","ring":1,"path":"src/click/formatting.py","line":14,"tests":2,"score":1.02,"parent":"click._compat:term_len"},{"id":"click._textwrap:TextWrapper._wrap_chunks","kind":"dependent","ring":1,"path":"src/click/_textwrap.py","line":20,"tests":0,"score":1.0,"parent":"click._compat:term_len"},{"id":"click.core:Command.format_options","kind":"dependent","ring":2,"path":"src/click/core.py","line":1319,"tests":5,"score":0.624,"parent":"click.formatting:HelpFormatter.write_dl"},{"id":"click.core:Command.format_usage","kind":"dependent","ring":2,"path":"src/click/core.py","line":1182,"tests":5,"score":0.624,"parent":"click.formatting:HelpFormatter.write_usage"},{"id":"click.formatting:HelpFormatter.write_text","kind":"dependent","ring":2,"path":"src/click/formatting.py","line":222,"tests":11,"score":0.624,"parent":"click.formatting:wrap_text"},{"id":"click._termui_impl:ProgressBar.generator","kind":"dependent","ring":2,"path":"src/click/_termui_impl.py","line":349,"tests":0,"score":0.612,"parent":"click._termui_impl:ProgressBar.render_progress"},{"id":"click._termui_impl:ProgressBar.render_finish","kind":"dependent","ring":2,"path":"src/click/_termui_impl.py","line":142,"tests":0,"score":0.612,"parent":"click._termui_impl:ProgressBar.render_progress"},{"id":"click._termui_impl:ProgressBar.update","kind":"dependent","ring":2,"path":"src/click/_termui_impl.py","line":318,"tests":0,"score":0.612,"parent":"click._termui_impl:ProgressBar.render_progress"},{"id":"click.core:Command.format_arguments","kind":"dependent","ring":2,"path":"src/click/core.py","line":1331,"tests":5,"score":0.612,"parent":"click.formatting:HelpFormatter.write_dl"},{"id":"click.core:Group.format_commands","kind":"dependent","ring":2,"path":"src/click/core.py","line":2001,"tests":2,"score":0.612,"parent":"click.formatting:HelpFormatter.write_dl"},{"id":"click._termui_impl:ProgressBar.__enter__","kind":"dependent","ring":2,"path":"src/click/_termui_impl.py","line":115,"tests":0,"score":0.6,"parent":"click._termui_impl:ProgressBar.render_progress"},{"id":"click._termui_impl:ProgressBar.__iter__","kind":"dependent","ring":2,"path":"src/click/_termui_impl.py","line":128,"tests":0,"score":0.6,"parent":"click._termui_impl:ProgressBar.render_progress"},{"id":"click.core:Command.get_usage","kind":"dependent","ring":3,"path":"src/click/core.py","line":1117,"tests":1,"score":0.374,"parent":"click.core:Command.format_usage"},{"id":"click.core:Command.format_epilog","kind":"dependent","ring":3,"path":"src/click/core.py","line":1344,"tests":5,"score":0.367,"parent":"click.formatting:HelpFormatter.write_text"},{"id":"click.core:Command.format_help","kind":"dependent","ring":3,"path":"src/click/core.py","line":1282,"tests":7,"score":0.367,"parent":"click.core:Command.format_options"},{"id":"click.core:Command.format_help_text","kind":"dependent","ring":3,"path":"src/click/core.py","line":1301,"tests":5,"score":0.367,"parent":"click.formatting:HelpFormatter.write_text"},{"id":"click.core:Group.format_options","kind":"dependent","ring":3,"path":"src/click/core.py","line":1997,"tests":5,"score":0.367,"parent":"click.core:Group.format_commands"},{"id":"click._termui_impl:ProgressBar.__exit__","kind":"dependent","ring":3,"path":"src/click/_termui_impl.py","line":120,"tests":0,"score":0.36,"parent":"click._termui_impl:ProgressBar.render_finish"}],"tests":[{"id":"tests.test_commands:test_custom_parser","kind":"test","path":"tests/test_commands.py","line":144},{"id":"tests.test_compat:test_strip_ansi_leaves_plain_text","kind":"test","path":"tests/test_compat.py","line":182},{"id":"tests.test_compat:test_strip_ansi_mixed_content","kind":"test","path":"tests/test_compat.py","line":141},{"id":"tests.test_compat:test_strip_ansi_removes_full_sequence","kind":"test","path":"tests/test_compat.py","line":123},{"id":"tests.test_compat:test_term_len","kind":"test","path":"tests/test_compat.py","line":223},{"id":"tests.test_formatting:test_help_formatter_keeps_words_whole","kind":"test","path":"tests/test_formatting.py","line":713},{"id":"tests.test_formatting:test_help_formatter_write_text","kind":"test","path":"tests/test_formatting.py","line":428},{"id":"tests.test_formatting:test_help_formatter_write_usage","kind":"test","path":"tests/test_formatting.py","line":575},{"id":"tests.test_formatting:test_help_formatter_write_usage_keeps_arguments_whole","kind":"test","path":"tests/test_formatting.py","line":661},{"id":"tests.test_formatting:test_help_formatter_write_usage_without_args_styled_prefix","kind":"test","path":"tests/test_formatting.py","line":648},{"id":"tests.test_formatting:test_wrap_text_keeps_words_whole","kind":"test","path":"tests/test_formatting.py","line":498},{"id":"tests.test_formatting:test_wrap_text_rejects_width_below_one","kind":"test","path":"tests/test_formatting.py","line":530},{"id":"tests.test_formatting:test_wrap_text_visible_width","kind":"test","path":"tests/test_formatting.py","line":438},{"id":"tests.test_formatting:test_wrap_under_indent_wider_than_width_returns","kind":"test","path":"tests/test_formatting.py","line":536},{"id":"tests.test_formatting:test_write_usage_styled_prefix_keeps_arguments_on_one_line","kind":"test","path":"tests/test_formatting.py","line":561},{"id":"tests.test_termui:test_edit_pathlib","kind":"test","path":"tests/test_termui.py","line":451},{"id":"tests.test_termui:test_pipepager_less_detection_case_insensitive_on_windows","kind":"test","path":"tests/test_termui.py","line":805},{"id":"tests.test_termui:test_pipepager_less_detection_matches_stem","kind":"test","path":"tests/test_termui.py","line":776},{"id":"tests.test_types.test_Path:test_path_resolve_symlink","kind":"test","path":"tests/test_types/test_Path.py","line":50},{"id":"tests.test_utils.test_open_file:test_open_file","kind":"test","path":"tests/test_utils/test_open_file.py","line":11},{"id":"tests.test_utils.test_open_file:test_open_file_atomic_permissions_existing_file","kind":"test","path":"tests/test_utils/test_open_file.py","line":83},{"id":"tests.test_utils.test_open_file:test_open_file_respects_ignore","kind":"test","path":"tests/test_utils/test_open_file.py","line":59}],"test_edges":[{"source":"tests.test_commands:test_custom_parser","target":"click.core:Command.get_usage"},{"source":"tests.test_commands:test_custom_parser","target":"click.core:Command.format_help"},{"source":"tests.test_compat:test_strip_ansi_leaves_plain_text","target":"click._compat:term_len"},{"source":"tests.test_compat:test_strip_ansi_mixed_content","target":"click._compat:term_len"},{"source":"tests.test_compat:test_strip_ansi_removes_full_sequence","target":"click._compat:term_len"},{"source":"tests.test_compat:test_term_len","target":"click._compat:term_len"},{"source":"tests.test_formatting:test_help_formatter_keeps_words_whole","target":"click.formatting:HelpFormatter.write_usage"},{"source":"tests.test_formatting:test_help_formatter_keeps_words_whole","target":"click.formatting:HelpFormatter.write_text"},{"source":"tests.test_formatting:test_help_formatter_keeps_words_whole","target":"click.formatting:HelpFormatter.write_dl"},{"source":"tests.test_formatting:test_help_formatter_write_text","target":"click.formatting:HelpFormatter.write_text"},{"source":"tests.test_formatting:test_help_formatter_write_usage","target":"click.formatting:HelpFormatter.write_usage"},{"source":"tests.test_formatting:test_help_formatter_write_usage_keeps_arguments_whole","target":"click.formatting:HelpFormatter.write_usage"},{"source":"tests.test_formatting:test_help_formatter_write_usage_without_args_styled_prefix","target":"click.formatting:HelpFormatter.write_usage"},{"source":"tests.test_formatting:test_wrap_text_keeps_words_whole","target":"click.formatting:wrap_text"},{"source":"tests.test_formatting:test_wrap_text_rejects_width_below_one","target":"click.formatting:wrap_text"},{"source":"tests.test_formatting:test_wrap_text_visible_width","target":"click.formatting:wrap_text"},{"source":"tests.test_formatting:test_wrap_under_indent_wider_than_width_returns","target":"click.formatting:wrap_text"},{"source":"tests.test_formatting:test_write_usage_styled_prefix_keeps_arguments_on_one_line","target":"click.formatting:HelpFormatter.write_usage"},{"source":"tests.test_termui:test_edit_pathlib","target":"click.formatting:HelpFormatter.write_text"},{"source":"tests.test_termui:test_pipepager_less_detection_case_insensitive_on_windows","target":"click.formatting:HelpFormatter.write_text"},{"source":"tests.test_termui:test_pipepager_less_detection_matches_stem","target":"click.formatting:HelpFormatter.write_text"},{"source":"tests.test_types.test_Path:test_path_resolve_symlink","target":"click.formatting:HelpFormatter.write_text"},{"source":"tests.test_utils.test_open_file:test_open_file","target":"click.formatting:HelpFormatter.write_text"},{"source":"tests.test_utils.test_open_file:test_open_file_atomic_permissions_existing_file","target":"click.formatting:HelpFormatter.write_text"},{"source":"tests.test_utils.test_open_file:test_open_file_respects_ignore","target":"click.formatting:HelpFormatter.write_text"}],"people":[{"name":"Kevin Deldycke","knows":["click.formatting:wrap_text","click._textwrap:TextWrapper._wrap_chunks","click.core:Command.format_arguments"]},{"name":"David Lord","knows":["click.formatting:HelpFormatter.write_dl","click.formatting:HelpFormatter.write_usage","click.formatting:wrap_text"]},{"name":"Yuri Shevtsov","knows":["click.core:Command.format_options","click.core:Command.format_arguments","click.core:Command.format_help"]},{"name":"Eric Platon","knows":["click.formatting:HelpFormatter.write_usage","click.core:Command.format_help_text"]},{"name":"bhuffman-usgs","knows":["click._termui_impl:ProgressBar.render_progress","click._termui_impl:ProgressBar.render_finish","click._termui_impl:ProgressBar.generator"]}]}}</script>
+<script>
+(() => {
+  "use strict";
+  const { report, graph } = JSON.parse(document.getElementById("data").textContent);
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const short = (id) => id.slice(id.indexOf(":") + 1);
+  const leaf = (id) => short(id).split(".").pop();
+  const day = (ts) => new Date(ts * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+  // ---------------------------------------------------------------- report
+  const r = report, t = r.target, risk = r.risk;
+  $("#crumb").textContent = `${r.repo.name} · ${r.repo.head}`;
+  const first = t.changed.items[0];
+  const where = t.kind === "function" && first
+    ? `${first.path}:${first.lineno}`
+    : t.changed.items.slice(0, 5).map((c) => short(c.id)).join(", ") + (t.changed.total > 5 ? ` and ${t.changed.total - 5} more` : "");
+  const eyebrow = { function: "Changing a function", class: "Changing a class", file: "Changing a file", diff: "Your uncommitted changes" }[t.kind] || "Changing";
+
+  const PREVIEW = 6;
+  const list = (key, items, render, empty) => {
+    if (!items.length) return empty ? `<p class="note">${empty}</p>` : "";
+    const rows = items.map((x, i) => render(x).replace("<li", `<li data-i="${i}"${i >= PREVIEW ? " hidden" : ""}`)).join("");
+    const more = items.length > PREVIEW ? `<button class="more" type="button" data-more="${key}">Show all ${items.length}</button>` : "";
+    return `<ul class="list" data-list="${key}">${rows}</ul>${more}`;
+  };
+  const count = (b) => b.truncated ? `${b.items.length} of ${b.total}` : `${b.total}`;
+  const fnRow = (id, meta) => `<li class="item" data-id="${esc(id)}"><span class="name" title="${esc(id)}">${esc(short(id))}</span><span class="meta">${meta}</span></li>`;
+
+  let html = `<div class="eyebrow">${eyebrow}</div><h1 class="title">${esc(t.kind === "function" ? short(t.query) : t.query)}</h1><div class="loc">${esc(where)}</div>`;
+  html += `<div class="risk"><div class="risk-head"><span class="risk-score">${risk.score}<small>/100</small></span>`
+        + `<span class="risk-level ${risk.level}">${risk.level[0].toUpperCase() + risk.level.slice(1)} risk</span></div>`
+        + `<div class="meter"><span class="fill-${risk.level}" style="width:${Math.max(2, risk.score)}%"></span></div>`
+        + `<ul class="reasons">${risk.reasons.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
+  html += `<div class="facts">`
+        + `<div class="fact"><b>${r.dependents.total}</b><span>dependents</span></div>`
+        + `<div class="fact${r.blind_spots.total ? " alert" : ""}"><b>${r.blind_spots.total}</b><span>untested</span></div>`
+        + `<div class="fact"><b>${r.tests.total}</b><span>tests</span></div>`
+        + `<div class="fact"><b>${r.reviewers.total}</b><span>people</span></div></div>`;
+
+  html += `<section class="block"><h2>Depends on it <small>${count(r.dependents)}</small></h2>`
+        + list("dependents", r.dependents.items, (d) => fnRow(d.id, d.test_count
+            ? `${d.depth === 1 ? "direct" : d.depth + " hops"} · ${plural(d.test_count, "test", "tests")}`
+            : `<span class="tag">untested</span>`), "Nothing calls this code.") + `</section>`;
+
+  html += `<section class="block"><h2>Tests to run <small>${count(r.tests)}</small></h2>`;
+  html += r.tests.command
+    ? `<div class="cmd"><code>${esc(r.tests.command)}</code><button class="copy" id="copy" type="button">Copy command</button></div>`
+    : `<p class="note">No test reaches this code through the call graph.</p>`;
+  html += `</section>`;
+
+  if (r.co_change.total) {
+    html += `<section class="block"><h2>Usually changes with it <small>${count(r.co_change)}</small></h2>`
+          + list("co_change", r.co_change.items, (c) =>
+              `<li class="item"><span class="name" title="${esc(c.path)}">${esc(c.path)}</span><span class="meta">${c.hidden ? `<span class="tag">no import</span> ` : ""}${Math.round(c.confidence * 100)}%</span></li>`)
+          + `<p class="note">How often a commit to this file also touched the other one. “No import” marks coupling the code itself does not show.</p></section>`;
+  }
+  if (r.reviewers.total) {
+    html += `<section class="block"><h2>Who to ask <small>${count(r.reviewers)}</small></h2>`
+          + list("reviewers", r.reviewers.items, (p) =>
+              `<li class="item" data-person="${esc(p.name)}"><span class="name plain">${esc(p.name)}</span><span class="meta">${plural(p.commits, "commit", "commits")} · ${day(p.last_ts)}</span></li>`)
+          + `</section>`;
+  }
+  if (r.history.total) {
+    html += `<section class="block"><h2>Recent changes <small>${count(r.history)}</small></h2>`
+          + list("history", r.history.items, (h) =>
+              `<li class="item"><span class="name plain" title="${esc(h.subject)}"><span class="sha">${esc(h.sha.slice(0, 7))}</span>${esc(h.subject)}${h.is_fix ? `<span class="fix">fix</span>` : ""}</span><span class="meta">${day(h.ts)}</span></li>`)
+          + `</section>`;
+  }
+  $("#report").innerHTML = html;
+
+  document.querySelectorAll("[data-more]").forEach((btn) => btn.addEventListener("click", () => {
+    const ul = document.querySelector(`[data-list="${btn.dataset.more}"]`);
+    const open = btn.dataset.open === "1";
+    ul.querySelectorAll("li").forEach((li) => { if (+li.dataset.i >= PREVIEW) li.hidden = open; });
+    btn.dataset.open = open ? "0" : "1";
+    btn.textContent = open ? `Show all ${ul.children.length}` : "Show fewer";
+  }));
+  const copy = $("#copy");
+  if (copy) copy.addEventListener("click", () => navigator.clipboard.writeText(r.tests.command).then(() => {
+    copy.textContent = "Copied";
+    setTimeout(() => { copy.textContent = "Copy command"; }, 1500);
+  }));
+
+  // ---------------------------------------------------------------- layout
+  // A radial tree: the change in the middle, each dependent on the ring for its
+  // distance, hung from the next function on its shortest path to the change.
+  const STEP = 170;
+  const nodes = graph.nodes;
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const targets = nodes.filter((n) => n.kind === "target");
+  const children = new Map(nodes.map((n) => [n.id, []]));
+  const orphans = [];
+  nodes.forEach((n) => {
+    if (n.kind === "target") return;
+    if (n.parent && byId.has(n.parent)) children.get(n.parent).push(n.id); else orphans.push(n.id);
+  });
+  // A dependent whose parent fell outside the row limit hangs from the first target.
+  if (targets.length) children.get(targets[0].id).push(...orphans);
+  const weight = new Map();
+  const leaves = (id) => {
+    if (!weight.has(id)) {
+      const kids = children.get(id);
+      weight.set(id, kids.length ? kids.reduce((s, k) => s + leaves(k), 0) : 1);
+    }
+    return weight.get(id);
+  };
+  const total = targets.reduce((s, n) => s + leaves(n.id), 0) || 1;
+  const centreRadius = targets.length > 1 ? Math.max(40, targets.length * 9) : 0;
+  const place = (id, a0, a1) => {
+    const n = byId.get(id);
+    n.angle = (a0 + a1) / 2;
+    n.radius = n.kind === "target" ? centreRadius : centreRadius + n.ring * STEP;
+    n.x = Math.cos(n.angle) * n.radius;
+    n.y = Math.sin(n.angle) * n.radius;
+    const kids = children.get(id).slice().sort((p, q) => leaves(q) - leaves(p));
+    let a = a0;
+    kids.forEach((k) => { const span = (a1 - a0) * leaves(k) / leaves(id); place(k, a, a + span); a += span; });
+  };
+  let start = -Math.PI / 2;
+  targets.forEach((n) => { const span = 2 * Math.PI * leaves(n.id) / total; place(n.id, start, start + span); start += span; });
+
+  const maxRing = Math.max(0, ...nodes.map((n) => n.ring));
+  const testRadius = centreRadius + (maxRing + 1) * STEP;
+  const testEdges = graph.test_edges.filter((e) => byId.has(e.target));
+  graph.tests.forEach((tn) => {
+    const hits = testEdges.filter((e) => e.source === tn.id).map((e) => byId.get(e.target));
+    tn.want = Math.atan2(hits.reduce((s, m) => s + Math.sin(m.angle), 0), hits.reduce((s, m) => s + Math.cos(m.angle), 0));
+  });
+  const ordered = graph.tests.slice().sort((p, q) => p.want - q.want);
+  ordered.forEach((tn, i) => {
+    tn.angle = ordered[0].want + (i / ordered.length) * 2 * Math.PI;
+    tn.radius = testRadius;
+    tn.x = Math.cos(tn.angle) * testRadius;
+    tn.y = Math.sin(tn.angle) * testRadius;
+    byId.set(tn.id, tn);
+  });
+
+  // ---------------------------------------------------------------- drawing
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = $("#svg");
+  const make = (name, attrs, parent) => {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    parent.appendChild(e);
+    return e;
+  };
+  const scene = make("g", {}, svg);
+  for (let ring = 1; ring <= maxRing; ring++) {
+    const rad = centreRadius + ring * STEP;
+    make("circle", { class: "ring", r: rad }, scene);
+    make("text", { class: "ring-label", x: 8, y: -rad - 8 }, scene).textContent = ring === 1 ? "calls it directly" : `${ring} calls away`;
+  }
+  if (graph.tests.length) {
+    make("circle", { class: "ring test", r: testRadius }, scene);
+    make("text", { class: "ring-label test", x: 8, y: -testRadius - 8 }, scene).textContent = "tests";
+  }
+
+  const curve = (p, q) => {
+    // Bend edges slightly towards the centre so siblings fan out instead of overlapping.
+    const k = 0.82, mx = (p.x + q.x) / 2 * k, my = (p.y + q.y) / 2 * k;
+    return `M${p.x},${p.y} Q${mx},${my} ${q.x},${q.y}`;
+  };
+  const edges = [];
+  const edgeLayer = make("g", {}, scene);
+  nodes.forEach((n) => {
+    if (n.kind !== "dependent") return;
+    const p = n.parent && byId.has(n.parent) ? byId.get(n.parent) : targets[0];
+    if (p) edges.push({ a: n.id, b: p.id, el: make("path", { class: "edge", d: curve(n, p) }, edgeLayer) });
+  });
+  testEdges.forEach((e) => {
+    edges.push({ a: e.source, b: e.target, el: make("path", { class: "edge test", d: curve(byId.get(e.source), byId.get(e.target)) }, edgeLayer) });
+  });
+
+  const ringSize = new Map();
+  nodes.forEach((n) => ringSize.set(n.ring, (ringSize.get(n.ring) || 0) + 1));
+  const els = new Map();
+  [...nodes, ...graph.tests].forEach((n) => {
+    const untested = n.kind === "dependent" && !n.tests;
+    const g = make("g", { class: `node ${n.kind}${untested ? " untested" : ""}`, transform: `translate(${n.x},${n.y})`, tabindex: 0 }, scene);
+    if (n.kind === "test") make("rect", { x: -4, y: -4, width: 8, height: 8, rx: 2 }, g);
+    else make("circle", { r: n.kind === "target" ? (targets.length > 1 ? 6 : 9) : 6 }, g);
+    const crowded = n.kind === "test" || (ringSize.get(n.ring) || 0) > 26;
+    const right = n.radius === 0 || Math.cos(n.angle) >= -0.05;
+    const label = make("text", {
+      x: n.radius === 0 ? 14 : right ? 11 : -11, y: 4,
+      "text-anchor": right ? "start" : "end",
+      class: crowded ? "hover-only" : "",
+    }, g);
+    const name = n.kind === "target" && targets.length === 1 ? short(n.id) : leaf(n.id);
+    label.textContent = name.length > 28 ? name.slice(0, 27) + "…" : name;
+    g.addEventListener("mouseenter", () => focus(n.id));
+    g.addEventListener("mouseleave", () => (pinned ? focus(pinned) : unfocus()));
+    g.addEventListener("focus", () => focus(n.id));
+    g.addEventListener("click", (ev) => { ev.stopPropagation(); pinned = n.id; focus(n.id); });
+    els.set(n.id, g);
+  });
+
+  // ---------------------------------------------------------------- interaction
+  let pinned = null;
+  const card = $("#card");
+  const chainTo = (id) => {
+    const out = [];
+    let cur = byId.get(id);
+    while (cur && cur.kind === "dependent") { out.push(cur.id); cur = byId.get(cur.parent) || targets[0]; }
+    if (cur) out.push(cur.id);
+    return out;
+  };
+  const below = (id, acc = new Set()) => { (children.get(id) || []).forEach((k) => { acc.add(k); below(k, acc); }); return acc; };
+
+  function focus(id, extra = []) {
+    const n = byId.get(id);
+    const keep = new Set([id]);
+    if (n.kind === "test") {
+      testEdges.filter((e) => e.source === id).forEach((e) => chainTo(e.target).forEach((x) => keep.add(x)));
+    } else {
+      chainTo(id).forEach((x) => keep.add(x));
+      below(id).forEach((x) => keep.add(x));
+      testEdges.filter((e) => e.target === id).forEach((e) => keep.add(e.source));
+    }
+    extra.forEach((x) => chainTo(x).forEach((y) => keep.add(y)));
+    svg.classList.add("focus");
+    els.forEach((g, nid) => g.classList.toggle("on", keep.has(nid)));
+    edges.forEach((e) => e.el.classList.toggle("on", keep.has(e.a) && keep.has(e.b)));
+    document.querySelectorAll(".item[data-id]").forEach((li) => li.classList.toggle("active", li.dataset.id === id));
+
+    const lines = [`<b>${esc(short(n.id))}</b>`, `<div class="path">${esc(n.path)}:${n.line}</div>`];
+    if (n.kind === "dependent") {
+      const reach = n.tests ? `${plural(n.tests, "test reaches", "tests reach")} it.` : "No test reaches it.";
+      lines.push(`<div class="line">${n.ring === 1 ? "Calls the change directly" : `${n.ring} calls away from the change`}. ${reach}</div>`);
+      if (n.ring > 1) lines.push(`<div class="chain">${chainTo(id).map((x) => esc(leaf(x))).join(" → ")}</div>`);
+    } else if (n.kind === "target") {
+      lines.push(`<div class="line">${plural(n.tests, "test reaches", "tests reach")} it.</div>`);
+    } else {
+      const direct = testEdges.filter((e) => e.source === id).length;
+      lines.push(`<div class="line">Calls ${plural(direct, "function", "functions")} in this view directly.</div>`);
+    }
+    card.innerHTML = lines.join("");
+    card.style.display = "block";
+  }
+  function unfocus() {
+    svg.classList.remove("focus");
+    els.forEach((g) => g.classList.remove("on"));
+    edges.forEach((e) => e.el.classList.remove("on"));
+    document.querySelectorAll(".item.active").forEach((li) => li.classList.remove("active"));
+    card.style.display = "none";
+  }
+  svg.addEventListener("click", () => { pinned = null; unfocus(); });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { pinned = null; unfocus(); } });
+  document.querySelectorAll(".item[data-id]").forEach((li) => {
+    li.addEventListener("mouseenter", () => { if (byId.has(li.dataset.id)) focus(li.dataset.id); });
+    li.addEventListener("mouseleave", () => (pinned ? focus(pinned) : unfocus()));
+  });
+  document.querySelectorAll(".item[data-person]").forEach((li) => {
+    const person = graph.people.find((p) => p.name === li.dataset.person);
+    if (!person || !person.knows.length) return;
+    li.addEventListener("mouseenter", () => focus(person.knows[0], person.knows.slice(1)));
+    li.addEventListener("mouseleave", () => (pinned ? focus(pinned) : unfocus()));
+  });
+
+  const canvas = $("#canvas");
+  document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => {
+    document.querySelectorAll(".seg button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    canvas.classList.toggle("tests-off", b.dataset.mode !== "tests");
+    fit();
+  }));
+
+  // ---------------------------------------------------------------- pan and zoom
+  let view;
+  const apply = () => svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.h}`);
+  function fit() {
+    const withTests = !canvas.classList.contains("tests-off") && graph.tests.length;
+    const e = (withTests ? testRadius : centreRadius + Math.max(1, maxRing) * STEP) + 120;
+    view = { x: -e, y: -e, w: 2 * e, h: 2 * e };
+    apply();
+  }
+  fit();
+  $("#reset").addEventListener("click", fit);
+  const scale = () => { const b = svg.getBoundingClientRect(); return Math.max(view.w / b.width, view.h / b.height); };
+  svg.addEventListener("wheel", (ev) => {
+    ev.preventDefault();
+    const b = svg.getBoundingClientRect(), s = scale();
+    const px = view.x + view.w / 2 + (ev.clientX - b.left - b.width / 2) * s;
+    const py = view.y + view.h / 2 + (ev.clientY - b.top - b.height / 2) * s;
+    const k = Math.min(4, Math.max(0.25, Math.exp(ev.deltaY * 0.0015)));
+    view = { x: px - (px - view.x) * k, y: py - (py - view.y) * k, w: view.w * k, h: view.h * k };
+    apply();
+  }, { passive: false });
+  let drag = null;
+  svg.addEventListener("pointerdown", (ev) => {
+    if (ev.target.closest(".node")) return;
+    drag = { x: ev.clientX, y: ev.clientY, v: { ...view } };
+    svg.classList.add("dragging");
+  });
+  window.addEventListener("pointermove", (ev) => {
+    if (!drag) return;
+    const s = scale();
+    view = { ...view, x: drag.v.x - (ev.clientX - drag.x) * s, y: drag.v.y - (ev.clientY - drag.y) * s };
+    apply();
+  });
+  window.addEventListener("pointerup", () => { drag = null; svg.classList.remove("dragging"); });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,665 @@
+{
+  "target": {
+    "query": "click._compat:term_len",
+    "kind": "function",
+    "functions": 1,
+    "changed": {
+      "total": 1,
+      "items": [
+        {
+          "id": "click._compat:term_len",
+          "path": "src/click/_compat.py",
+          "lineno": 536,
+          "signature": "term_len(x: str) -> int",
+          "fan_in": 6,
+          "test_count": 22,
+          "churn": 3,
+          "fix_commits": 0
+        }
+      ],
+      "truncated": false
+    }
+  },
+  "repo": {
+    "name": "click",
+    "head": "08b803cf32ce"
+  },
+  "risk": {
+    "score": 47,
+    "level": "medium",
+    "reasons": [
+      "22 functions depend on this code",
+      "8 of them are not reached by any test",
+      "1 file usually changes alongside it with no import linking them"
+    ]
+  },
+  "dependents": {
+    "total": 22,
+    "items": [
+      {
+        "id": "click._termui_impl:ProgressBar.render_progress",
+        "path": "src/click/_termui_impl.py",
+        "lineno": 250,
+        "depth": 1,
+        "confidence": 1.0,
+        "fan_in": 5,
+        "test_count": 0,
+        "via": [
+          "click._termui_impl:ProgressBar.render_progress",
+          "click._compat:term_len"
+        ],
+        "score": 1.1
+      },
+      {
+        "id": "click.formatting:HelpFormatter.write_dl",
+        "path": "src/click/formatting.py",
+        "lineno": 238,
+        "depth": 1,
+        "confidence": 1.0,
+        "fan_in": 3,
+        "test_count": 3,
+        "via": [
+          "click.formatting:HelpFormatter.write_dl",
+          "click._compat:term_len"
+        ],
+        "score": 1.06
+      },
+      {
+        "id": "click.formatting:wrap_text",
+        "path": "src/click/formatting.py",
+        "lineno": 31,
+        "depth": 1,
+        "confidence": 1.0,
+        "fan_in": 3,
+        "test_count": 18,
+        "via": [
+          "click.formatting:wrap_text",
+          "click._compat:term_len"
+        ],
+        "score": 1.06
+      },
+      {
+        "id": "click.formatting:HelpFormatter.write_usage",
+        "path": "src/click/formatting.py",
+        "lineno": 167,
+        "depth": 1,
+        "confidence": 1.0,
+        "fan_in": 1,
+        "test_count": 7,
+        "via": [
+          "click.formatting:HelpFormatter.write_usage",
+          "click._compat:term_len"
+        ],
+        "score": 1.02
+      },
+      {
+        "id": "click.formatting:measure_table",
+        "path": "src/click/formatting.py",
+        "lineno": 14,
+        "depth": 1,
+        "confidence": 1.0,
+        "fan_in": 1,
+        "test_count": 2,
+        "via": [
+          "click.formatting:measure_table",
+          "click._compat:term_len"
+        ],
+        "score": 1.02
+      },
+      {
+        "id": "click._textwrap:TextWrapper._wrap_chunks",
+        "path": "src/click/_textwrap.py",
+        "lineno": 20,
+        "depth": 1,
+        "confidence": 1.0,
+        "fan_in": 0,
+        "test_count": 0,
+        "via": [
+          "click._textwrap:TextWrapper._wrap_chunks",
+          "click._compat:term_len"
+        ],
+        "score": 1.0
+      },
+      {
+        "id": "click.core:Command.format_options",
+        "path": "src/click/core.py",
+        "lineno": 1319,
+        "depth": 2,
+        "confidence": 1.0,
+        "fan_in": 2,
+        "test_count": 5,
+        "via": [
+          "click.core:Command.format_options",
+          "click.formatting:HelpFormatter.write_dl",
+          "click._compat:term_len"
+        ],
+        "score": 0.624
+      },
+      {
+        "id": "click.core:Command.format_usage",
+        "path": "src/click/core.py",
+        "lineno": 1182,
+        "depth": 2,
+        "confidence": 1.0,
+        "fan_in": 2,
+        "test_count": 5,
+        "via": [
+          "click.core:Command.format_usage",
+          "click.formatting:HelpFormatter.write_usage",
+          "click._compat:term_len"
+        ],
+        "score": 0.624
+      },
+      {
+        "id": "click.formatting:HelpFormatter.write_text",
+        "path": "src/click/formatting.py",
+        "lineno": 222,
+        "depth": 2,
+        "confidence": 1.0,
+        "fan_in": 2,
+        "test_count": 11,
+        "via": [
+          "click.formatting:HelpFormatter.write_text",
+          "click.formatting:wrap_text",
+          "click._compat:term_len"
+        ],
+        "score": 0.624
+      },
+      {
+        "id": "click._termui_impl:ProgressBar.generator",
+        "path": "src/click/_termui_impl.py",
+        "lineno": 349,
+        "depth": 2,
+        "confidence": 1.0,
+        "fan_in": 1,
+        "test_count": 0,
+        "via": [
+          "click._termui_impl:ProgressBar.generator",
+          "click._termui_impl:ProgressBar.render_progress",
+          "click._compat:term_len"
+        ],
+        "score": 0.612
+      },
+      {
+        "id": "click._termui_impl:ProgressBar.render_finish",
+        "path": "src/click/_termui_impl.py",
+        "lineno": 142,
+        "depth": 2,
+        "confidence": 1.0,
+        "fan_in": 1,
+        "test_count": 0,
+        "via": [
+          "click._termui_impl:ProgressBar.render_finish",
+          "click._termui_impl:ProgressBar.render_progress",
+          "click._compat:term_len"
+        ],
+        "score": 0.612
+      },
+      {
+        "id": "click._termui_impl:ProgressBar.update",
+        "path": "src/click/_termui_impl.py",
+        "lineno": 318,
+        "depth": 2,
+        "confidence": 1.0,
+        "fan_in": 1,
+        "test_count": 0,
+        "via": [
+          "click._termui_impl:ProgressBar.update",
+          "click._termui_impl:ProgressBar.render_progress",
+          "click._compat:term_len"
+        ],
+        "score": 0.612
+      },
+      {
+        "id": "click.core:Command.format_arguments",
+        "path": "src/click/core.py",
+        "lineno": 1331,
+        "depth": 2,
+        "confidence": 1.0,
+        "fan_in": 1,
+        "test_count": 5,
+        "via": [
+          "click.core:Command.format_arguments",
+          "click.formatting:HelpFormatter.write_dl",
+          "click._compat:term_len"
+        ],
+        "score": 0.612
+      },
+      {
+        "id": "click.core:Group.format_commands",
+        "path": "src/click/core.py",
+        "lineno": 2001,
+        "depth": 2,
+        "confidence": 1.0,
+        "fan_in": 1,
+        "test_count": 2,
+        "via": [
+          "click.core:Group.format_commands",
+          "click.formatting:HelpFormatter.write_dl",
+          "click._compat:term_len"
+        ],
+        "score": 0.612
+      },
+      {
+        "id": "click._termui_impl:ProgressBar.__enter__",
+        "path": "src/click/_termui_impl.py",
+        "lineno": 115,
+        "depth": 2,
+        "confidence": 1.0,
+        "fan_in": 0,
+        "test_count": 0,
+        "via": [
+          "click._termui_impl:ProgressBar.__enter__",
+          "click._termui_impl:ProgressBar.render_progress",
+          "click._compat:term_len"
+        ],
+        "score": 0.6
+      }
+    ],
+    "truncated": true
+  },
+  "tests": {
+    "total": 22,
+    "items": [
+      {
+        "id": "tests.test_compat:test_strip_ansi_leaves_plain_text",
+        "path": "tests/test_compat.py",
+        "name": "test_strip_ansi_leaves_plain_text",
+        "qualname": "test_strip_ansi_leaves_plain_text",
+        "lineno": 182,
+        "depth": 1,
+        "covers": 1
+      },
+      {
+        "id": "tests.test_compat:test_strip_ansi_mixed_content",
+        "path": "tests/test_compat.py",
+        "name": "test_strip_ansi_mixed_content",
+        "qualname": "test_strip_ansi_mixed_content",
+        "lineno": 141,
+        "depth": 1,
+        "covers": 1
+      },
+      {
+        "id": "tests.test_compat:test_strip_ansi_removes_full_sequence",
+        "path": "tests/test_compat.py",
+        "name": "test_strip_ansi_removes_full_sequence",
+        "qualname": "test_strip_ansi_removes_full_sequence",
+        "lineno": 123,
+        "depth": 1,
+        "covers": 1
+      },
+      {
+        "id": "tests.test_compat:test_term_len",
+        "path": "tests/test_compat.py",
+        "name": "test_term_len",
+        "qualname": "test_term_len",
+        "lineno": 223,
+        "depth": 1,
+        "covers": 1
+      },
+      {
+        "id": "tests.test_formatting:test_help_formatter_keeps_words_whole",
+        "path": "tests/test_formatting.py",
+        "name": "test_help_formatter_keeps_words_whole",
+        "qualname": "test_help_formatter_keeps_words_whole",
+        "lineno": 713,
+        "depth": 2,
+        "covers": 1
+      },
+      {
+        "id": "tests.test_formatting:test_help_formatter_write_usage",
+        "path": "tests/test_formatting.py",
+        "name": "test_help_formatter_write_usage",
+        "qualname": "test_help_formatter_write_usage",
+        "lineno": 575,
+        "depth": 2,
+        "covers": 1
+      },
+      {
+        "id": "tests.test_formatting:test_help_formatter_write_usage_keeps_arguments_whole",
+        "path": "tests/test_formatting.py",
+        "name": "test_help_formatter_write_usage_keeps_arguments_whole",
+        "qualname": "test_help_formatter_write_usage_keeps_arguments_whole",
+        "lineno": 661,
+        "depth": 2,
+        "covers": 1
+      },
+      {
+        "id": "tests.test_formatting:test_help_formatter_write_usage_without_args_styled_prefix",
+        "path": "tests/test_formatting.py",
+        "name": "test_help_formatter_write_usage_without_args_styled_prefix",
+        "qualname": "test_help_formatter_write_usage_without_args_styled_prefix",
+        "lineno": 648,
+        "depth": 2,
+        "covers": 1
+      },
+      {
+        "id": "tests.test_formatting:test_wrap_text_keeps_words_whole",
+        "path": "tests/test_formatting.py",
+        "name": "test_wrap_text_keeps_words_whole",
+        "qualname": "test_wrap_text_keeps_words_whole",
+        "lineno": 498,
+        "depth": 2,
+        "covers": 1
+      },
+      {
+        "id": "tests.test_formatting:test_wrap_text_rejects_width_below_one",
+        "path": "tests/test_formatting.py",
+        "name": "test_wrap_text_rejects_width_below_one",
+        "qualname": "test_wrap_text_rejects_width_below_one",
+        "lineno": 530,
+        "depth": 2,
+        "covers": 1
+      },
+      {
+        "id": "tests.test_formatting:test_wrap_text_visible_width",
+        "path": "tests/test_formatting.py",
+        "name": "test_wrap_text_visible_width",
+        "qualname": "test_wrap_text_visible_width",
+        "lineno": 438,
+        "depth": 2,
+        "covers": 1
+      },
+      {
+        "id": "tests.test_formatting:test_wrap_under_indent_wider_than_width_returns",
+        "path": "tests/test_formatting.py",
+        "name": "test_wrap_under_indent_wider_than_width_returns",
+        "qualname": "test_wrap_under_indent_wider_than_width_returns",
+        "lineno": 536,
+        "depth": 2,
+        "covers": 1
+      },
+      {
+        "id": "tests.test_formatting:test_write_usage_styled_prefix_keeps_arguments_on_one_line",
+        "path": "tests/test_formatting.py",
+        "name": "test_write_usage_styled_prefix_keeps_arguments_on_one_line",
+        "qualname": "test_write_usage_styled_prefix_keeps_arguments_on_one_line",
+        "lineno": 561,
+        "depth": 2,
+        "covers": 1
+      },
+      {
+        "id": "tests.test_formatting:test_help_formatter_write_text",
+        "path": "tests/test_formatting.py",
+        "name": "test_help_formatter_write_text",
+        "qualname": "test_help_formatter_write_text",
+        "lineno": 428,
+        "depth": 3,
+        "covers": 1
+      },
+      {
+        "id": "tests.test_termui:test_edit_pathlib",
+        "path": "tests/test_termui.py",
+        "name": "test_edit_pathlib",
+        "qualname": "test_edit_pathlib",
+        "lineno": 451,
+        "depth": 3,
+        "covers": 1
+      }
+    ],
+    "truncated": true,
+    "command": "pytest tests/test_compat.py::test_strip_ansi_leaves_plain_text tests/test_compat.py::test_strip_ansi_mixed_content tests/test_compat.py::test_strip_ansi_removes_full_sequence tests/test_compat.py::test_term_len"
+  },
+  "blind_spots": {
+    "total": 8,
+    "items": [
+      {
+        "id": "click._termui_impl:ProgressBar.render_progress",
+        "path": "src/click/_termui_impl.py",
+        "lineno": 250,
+        "depth": 1,
+        "confidence": 1.0,
+        "fan_in": 5,
+        "test_count": 0,
+        "via": [
+          "click._termui_impl:ProgressBar.render_progress",
+          "click._compat:term_len"
+        ],
+        "score": 1.1
+      },
+      {
+        "id": "click._textwrap:TextWrapper._wrap_chunks",
+        "path": "src/click/_textwrap.py",
+        "lineno": 20,
+        "depth": 1,
+        "confidence": 1.0,
+        "fan_in": 0,
+        "test_count": 0,
+        "via": [
+          "click._textwrap:TextWrapper._wrap_chunks",
+          "click._compat:term_len"
+        ],
+        "score": 1.0
+      },
+      {
+        "id": "click._termui_impl:ProgressBar.generator",
+        "path": "src/click/_termui_impl.py",
+        "lineno": 349,
+        "depth": 2,
+        "confidence": 1.0,
+        "fan_in": 1,
+        "test_count": 0,
+        "via": [
+          "click._termui_impl:ProgressBar.generator",
+          "click._termui_impl:ProgressBar.render_progress",
+          "click._compat:term_len"
+        ],
+        "score": 0.612
+      },
+      {
+        "id": "click._termui_impl:ProgressBar.render_finish",
+        "path": "src/click/_termui_impl.py",
+        "lineno": 142,
+        "depth": 2,
+        "confidence": 1.0,
+        "fan_in": 1,
+        "test_count": 0,
+        "via": [
+          "click._termui_impl:ProgressBar.render_finish",
+          "click._termui_impl:ProgressBar.render_progress",
+          "click._compat:term_len"
+        ],
+        "score": 0.612
+      },
+      {
+        "id": "click._termui_impl:ProgressBar.update",
+        "path": "src/click/_termui_impl.py",
+        "lineno": 318,
+        "depth": 2,
+        "confidence": 1.0,
+        "fan_in": 1,
+        "test_count": 0,
+        "via": [
+          "click._termui_impl:ProgressBar.update",
+          "click._termui_impl:ProgressBar.render_progress",
+          "click._compat:term_len"
+        ],
+        "score": 0.612
+      },
+      {
+        "id": "click._termui_impl:ProgressBar.__enter__",
+        "path": "src/click/_termui_impl.py",
+        "lineno": 115,
+        "depth": 2,
+        "confidence": 1.0,
+        "fan_in": 0,
+        "test_count": 0,
+        "via": [
+          "click._termui_impl:ProgressBar.__enter__",
+          "click._termui_impl:ProgressBar.render_progress",
+          "click._compat:term_len"
+        ],
+        "score": 0.6
+      },
+      {
+        "id": "click._termui_impl:ProgressBar.__iter__",
+        "path": "src/click/_termui_impl.py",
+        "lineno": 128,
+        "depth": 2,
+        "confidence": 1.0,
+        "fan_in": 0,
+        "test_count": 0,
+        "via": [
+          "click._termui_impl:ProgressBar.__iter__",
+          "click._termui_impl:ProgressBar.render_progress",
+          "click._compat:term_len"
+        ],
+        "score": 0.6
+      },
+      {
+        "id": "click._termui_impl:ProgressBar.__exit__",
+        "path": "src/click/_termui_impl.py",
+        "lineno": 120,
+        "depth": 3,
+        "confidence": 1.0,
+        "fan_in": 0,
+        "test_count": 0,
+        "via": [
+          "click._termui_impl:ProgressBar.__exit__",
+          "click._termui_impl:ProgressBar.render_finish",
+          "click._termui_impl:ProgressBar.render_progress",
+          "click._compat:term_len"
+        ],
+        "score": 0.36
+      }
+    ],
+    "truncated": false,
+    "note": "code in the blast radius that no test reaches through the call graph"
+  },
+  "co_change": {
+    "total": 5,
+    "items": [
+      {
+        "path": "src/click/utils.py",
+        "with_file": "src/click/_compat.py",
+        "commits": 40,
+        "confidence": 0.328,
+        "is_test": false,
+        "hidden": false
+      },
+      {
+        "path": "src/click/_termui_impl.py",
+        "with_file": "src/click/_compat.py",
+        "commits": 37,
+        "confidence": 0.303,
+        "is_test": false,
+        "hidden": false
+      },
+      {
+        "path": "src/click/core.py",
+        "with_file": "src/click/_compat.py",
+        "commits": 33,
+        "confidence": 0.27,
+        "is_test": false,
+        "hidden": true
+      },
+      {
+        "path": "src/click/termui.py",
+        "with_file": "src/click/_compat.py",
+        "commits": 31,
+        "confidence": 0.254,
+        "is_test": false,
+        "hidden": false
+      },
+      {
+        "path": "src/click/types.py",
+        "with_file": "src/click/_compat.py",
+        "commits": 29,
+        "confidence": 0.238,
+        "is_test": false,
+        "hidden": false
+      }
+    ],
+    "truncated": false
+  },
+  "reviewers": {
+    "total": 21,
+    "items": [
+      {
+        "name": "Kevin Deldycke",
+        "score": 3.207,
+        "commits": 13,
+        "last_ts": 1794653789,
+        "knows": [
+          "click.formatting:wrap_text",
+          "click._textwrap:TextWrapper._wrap_chunks",
+          "click.core:Command.format_arguments"
+        ]
+      },
+      {
+        "name": "David Lord",
+        "score": 2.427,
+        "commits": 55,
+        "last_ts": 1692550546,
+        "knows": [
+          "click.formatting:HelpFormatter.write_dl",
+          "click.formatting:HelpFormatter.write_usage",
+          "click.formatting:wrap_text"
+        ]
+      },
+      {
+        "name": "Yuri Shevtsov",
+        "score": 0.444,
+        "commits": 3,
+        "last_ts": 1779155280,
+        "knows": [
+          "click.core:Command.format_options",
+          "click.core:Command.format_arguments",
+          "click.core:Command.format_help"
+        ]
+      },
+      {
+        "name": "Eric Platon",
+        "score": 0.379,
+        "commits": 2,
+        "last_ts": 1778215328,
+        "knows": [
+          "click.formatting:HelpFormatter.write_usage",
+          "click.core:Command.format_help_text"
+        ]
+      },
+      {
+        "name": "bhuffman-usgs",
+        "score": 0.313,
+        "commits": 3,
+        "last_ts": 1730639525,
+        "knows": [
+          "click._termui_impl:ProgressBar.render_progress",
+          "click._termui_impl:ProgressBar.render_finish",
+          "click._termui_impl:ProgressBar.generator"
+        ]
+      }
+    ],
+    "truncated": true
+  },
+  "history": {
+    "total": 3,
+    "items": [
+      {
+        "sha": "0103c9570",
+        "subject": "add typing annotations",
+        "ts": 1619192327,
+        "is_fix": false,
+        "author": "David Lord",
+        "refs": []
+      },
+      {
+        "sha": "5cf7f2ddf",
+        "subject": "Added support for explicit color control.",
+        "ts": 1408107802,
+        "is_fix": false,
+        "author": "Armin Ronacher",
+        "refs": []
+      },
+      {
+        "sha": "da0a16473",
+        "subject": "Moved textwrap functions into a delayed import to speed up execution time if help is not needed.",
+        "ts": 1401547781,
+        "is_fix": false,
+        "author": "Armin Ronacher",
+        "refs": []
+      }
+    ],
+    "truncated": false
+  }
+}

@@ -1,0 +1,42 @@
+click._compat:term_len   risk 47/100 (medium)
+src/click/_compat.py:536   term_len(x: str) -> int
+
+  why  22 functions depend on this code
+       8 of them are not reached by any test
+       1 file usually changes alongside it with no import linking them
+
+Depends on it (22)  showing 5 of 22
+  ProgressBar.render_progress  direct  untested
+  HelpFormatter.write_dl       direct  3 tests
+  wrap_text                    direct  18 tests
+  HelpFormatter.write_usage    direct  7 tests
+  measure_table                direct  2 tests
+
+No test reaches (8)  showing 5 of 8
+  ProgressBar.render_progress  src/click/_termui_impl.py:250
+  TextWrapper._wrap_chunks     src/click/_textwrap.py:20
+  ProgressBar.generator        src/click/_termui_impl.py:349
+  ProgressBar.render_finish    src/click/_termui_impl.py:142
+  ProgressBar.update           src/click/_termui_impl.py:318
+
+Tests to run (22)  showing 5 of 22
+  pytest tests/test_compat.py::test_strip_ansi_leaves_plain_text tests/test_compat.py::test_strip_ansi_mixed_content tests/test_compat.py::test_strip_ansi_removes_full_sequence tests/test_compat.py::test_term_len
+
+Usually changes with it (5)
+  src/click/utils.py         40 shared commits, 33%
+  src/click/_termui_impl.py  37 shared commits, 30%
+  src/click/core.py          33 shared commits, 27%  no import between them
+  src/click/termui.py        31 shared commits, 25%
+  src/click/types.py         29 shared commits, 24%
+
+Ask (21)  showing 5 of 21
+  Kevin Deldycke  13 commits, last 2026-11-14
+  David Lord      55 commits, last 2023-08-20
+  Yuri Shevtsov   3 commits, last 2026-05-19
+  Eric Platon     2 commits, last 2026-05-08
+  bhuffman-usgs   3 commits, last 2024-11-03
+
+Recent changes (3)
+  0103c9570 2021-04-23     add typing annotations
+  5cf7f2ddf 2014-08-15     Added support for explicit color control.
+  da0a16473 2014-05-31     Moved textwrap functions into a delayed import to speed up execution tim
