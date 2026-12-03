@@ -256,8 +256,8 @@ def serve(store_path: str, host: str = "127.0.0.1", port: int = 8765, open_brows
     httpd = HTTPServer((host, port), handler)
     shown = "localhost" if host in ("127.0.0.1", "::1") else host
     url = f"http://{shown}:{httpd.server_address[1]}/"
-    print(f"Serving {app.meta['name']} from {store_path} at {url}")
-    print("Press Ctrl+C to stop.")
+    print(f"Serving {app.meta['name']} from {store_path} at {url}", flush=True)
+    print("Press Ctrl+C to stop.", flush=True)
     if open_browser:
         import webbrowser
 

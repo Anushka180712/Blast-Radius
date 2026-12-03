@@ -1,13 +1,14 @@
 import json
-import threading
+import re
+import subprocess
+import sys
 import urllib.error
 import urllib.request
 from http import HTTPStatus
-from http.server import HTTPServer
 
 import pytest
 
-from blast_radius.serve import App, _Handler, _hostname
+from blast_radius.serve import App, _hostname
 
 
 @pytest.fixture()
@@ -65,33 +66,29 @@ def test_hostname(header, expected):
 
 
 def test_http_round_trip(store_path):
-    ready = threading.Event()
-    box = {}
-
-    def run():
-        # The store connection must be opened on the thread that serves requests.
-        app = App(store_path)
-        httpd = HTTPServer(("127.0.0.1", 0), type("H", (_Handler,), {"app": app}))
-        box["httpd"], box["port"] = httpd, httpd.server_address[1]
-        ready.set()
-        httpd.serve_forever()
-        httpd.server_close()
-        app.close()
-
-    thread = threading.Thread(target=run, daemon=True)
-    thread.start()
-    assert ready.wait(10)
-    base = f"http://127.0.0.1:{box['port']}"
+    # Run the real command, as a user would, and talk to it over a socket.
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "blast_radius", "--store", store_path, "serve", "--port", "0"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
     try:
-        with urllib.request.urlopen(base + "/api/suggest?q=mon") as res:
+        line = proc.stdout.readline()
+        match = re.search(r"http://localhost:(\d+)/", line)
+        assert match, line + proc.stderr.read() if proc.poll() is not None else line
+        base = f"http://127.0.0.1:{match.group(1)}"
+        with urllib.request.urlopen(base + "/api/suggest?q=mon", timeout=30) as res:
             assert res.headers["Content-Security-Policy"].startswith("default-src 'none'")
             assert json.load(res)[0]["id"] == "shop.reports:monthly"
-        with urllib.request.urlopen(base + "/radius?target=parse") as res:
+        with urllib.request.urlopen(base + "/radius?target=parse", timeout=30) as res:
             assert res.status == 200 and b"shop.core:parse" in res.read()
         req = urllib.request.Request(base + "/", headers={"Host": "attacker.example"})
         with pytest.raises(urllib.error.HTTPError) as err:
-            urllib.request.urlopen(req)
+            urllib.request.urlopen(req, timeout=30)
         assert err.value.code == 403
     finally:
-        box["httpd"].shutdown()
-        thread.join(5)
+        proc.terminate()
+        proc.wait(10)
+        proc.stdout.close()
+        proc.stderr.close()
