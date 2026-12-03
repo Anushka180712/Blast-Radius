@@ -60,7 +60,28 @@ def build_graph(db: Store, report: dict) -> dict:
     people = [
         {"name": p["name"], "knows": [fn for fn in p["knows"] if fn in nodes]} for p in report["reviewers"]["items"]
     ]
-    return {"nodes": list(nodes.values()), "tests": list(tests.values()), "test_edges": edges, "people": people}
+    return {
+        "nodes": list(nodes.values()),
+        "tests": list(tests.values()),
+        "test_edges": edges,
+        "people": people,
+        "timeline": timeline(db, code_ids),
+    }
+
+
+MAX_TIMELINE = 160
+
+
+def timeline(db: Store, ids: list[str]) -> list[dict]:
+    """Commits that changed any function in the picture, oldest first, for the history replay."""
+    rows = db.rows(
+        "MATCH (p:Person)-[:AUTHORED]->(c:Commit)-[:MODIFIED]->(f:Function) WHERE f.id IN $ids "
+        "RETURN c.short AS sha, c.ts AS ts, c.subject AS subject, c.is_fix AS fix, p.name AS author, "
+        "collect(DISTINCT f.id) AS touched ORDER BY ts DESC LIMIT $limit",
+        {"ids": ids, "limit": MAX_TIMELINE},
+    )
+    rows.reverse()
+    return rows
 
 
 MARK_SVG = (

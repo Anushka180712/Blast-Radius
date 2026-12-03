@@ -81,6 +81,9 @@ everything since a revision. A name that does not resolve returns the closest ma
 - A terminal report, or bounded JSON with the same shape everywhere.
 - `blast serve`: a local explorer with search, a radial graph and click-through between reports.
 - `blast view`: one report as a single offline HTML file to attach or share.
+- **History replay** in both pages: a slider (or Play) over every commit that touched the code
+  in the picture. Each commit sends a wave out from what it changed along the call chains to
+  everything that depends on it, fixes in amber, and leaves heat behind on code that changes often.
 - `blast mcp`: eleven tools for coding agents over MCP, including recording decisions.
 - `--max-risk` on `impact` and `diff`: a CI check that fails when a change reaches too far.
 
@@ -372,7 +375,8 @@ Ingesting click (1,186 functions, 2,190 commits) takes about 20 seconds on a lap
 
 ![The explorer's front page for click](docs/explore.png)
 
-`blast serve` starts with the places a change travels furthest and the hidden file pairs. Every
+`blast serve` starts with the places a change travels furthest and the hidden file pairs.
+Switch the graph to **History** to replay the commits that shaped the code on screen. Every
 function name is a link to its own report; in the graph, click a node to pin its call chain and
 follow "Open its blast radius", or double-click it. Press `/` to jump to the search box. The
 server binds to `127.0.0.1`, opens the store read-only, refuses requests addressed to any other

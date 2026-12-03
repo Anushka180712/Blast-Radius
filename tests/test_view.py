@@ -45,3 +45,14 @@ def test_script_breakout_is_neutralised(db, monkeypatch):
     monkeypatch.setattr(view, "analyse", poisoned)
     page = render(db, impact.resolve(db, "parse"))
     assert page.count("</script>") == 2
+
+
+def test_history_timeline_is_oldest_first(db):
+    page = render(db, impact.resolve(db, "normalize"))
+    blob = re.search(r'<script id="data" type="application/json">(.*?)</script>', page, re.S).group(1)
+    timeline = json.loads(blob)["graph"]["timeline"]
+    assert [c["ts"] for c in timeline] == sorted(c["ts"] for c in timeline)
+    assert timeline[0]["subject"] == "Initial import"
+    fixes = [c for c in timeline if c["fix"]]
+    assert fixes and all("shop.core:parse" in c["touched"] for c in fixes)
+    assert 'id="history-tab"' in page
