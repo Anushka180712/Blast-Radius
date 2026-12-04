@@ -15,21 +15,43 @@ Why it is this way (2)
   line has changed, so piped output and CI logs are not flooded with progress lines.
     Example, from the source, 2026-12-03 (about ProgressBar.render_progress)
 
-Depends on it (22)  showing 5 of 22
+Depends on it (22)  showing 15 of 22
   ProgressBar.render_progress  direct  untested
   HelpFormatter.write_dl       direct  3 tests
   wrap_text                    direct  18 tests
   HelpFormatter.write_usage    direct  7 tests
   measure_table                direct  2 tests
+  TextWrapper._wrap_chunks     direct  untested
+  Command.format_options       2 hops  5 tests
+    via HelpFormatter.write_dl
+  Command.format_usage         2 hops  5 tests
+    via HelpFormatter.write_usage
+  HelpFormatter.write_text     2 hops  11 tests
+    via wrap_text
+  ProgressBar.generator        2 hops  untested
+    via ProgressBar.render_progress
+  ProgressBar.render_finish    2 hops  untested
+    via ProgressBar.render_progress
+  ProgressBar.update           2 hops  untested
+    via ProgressBar.render_progress
+  Command.format_arguments     2 hops  5 tests
+    via HelpFormatter.write_dl
+  Group.format_commands        2 hops  2 tests
+    via HelpFormatter.write_dl
+  ProgressBar.__enter__        2 hops  untested
+    via ProgressBar.render_progress
 
-No test reaches (8)  showing 5 of 8
+No test reaches (8)
   ProgressBar.render_progress  src/click/_termui_impl.py:250
   TextWrapper._wrap_chunks     src/click/_textwrap.py:20
   ProgressBar.generator        src/click/_termui_impl.py:349
   ProgressBar.render_finish    src/click/_termui_impl.py:142
   ProgressBar.update           src/click/_termui_impl.py:318
+  ProgressBar.__enter__        src/click/_termui_impl.py:115
+  ProgressBar.__iter__         src/click/_termui_impl.py:128
+  ProgressBar.__exit__         src/click/_termui_impl.py:120
 
-Tests to run (22)  showing 5 of 22
+Tests to run (22)  showing 15 of 22
   pytest tests/test_compat.py::test_strip_ansi_leaves_plain_text tests/test_compat.py::test_strip_ansi_mixed_content tests/test_compat.py::test_strip_ansi_removes_full_sequence tests/test_compat.py::test_term_len
 
 Usually changes with it (5)

@@ -54,6 +54,14 @@
   .c-hot h2 { color: #7a4c06; --dot: var(--hop1); }
   .c-co h2, .c-co .sub { background: var(--plum-wash); }
   .c-co h2 { color: #6e3a63; }
+  .c-graph { margin-top: 20px; }
+  .c-graph h2, .c-graph .sub { background: var(--sage-wash); }
+  .c-graph h2 { color: #3d5f35; --dot: var(--hop2); }
+  .links { list-style: none; margin: 0; padding: 2px 0 14px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .links li { padding: 12px 14px; border: 1px solid var(--rule); border-radius: 10px; font-size: 13px; color: var(--soft); }
+  .links b { font: 600 18px/1.2 var(--sans); color: var(--ink); letter-spacing: -.01em; margin-right: 2px; }
+  .links .what { display: block; margin-top: 2px; color: var(--soft); }
+  .links code { display: block; margin-top: 8px; font: 11px var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .c-why { margin-top: 20px; }
   .c-why h2, .c-why .sub { background: #fff4da; }
   .c-why h2 { color: #7a4c06; --dot: #d9a23a; }
@@ -89,6 +97,7 @@
     .page { padding: 0 20px 64px; }
     .cols { grid-template-columns: 1fr; gap: 20px; }
     .notes { grid-template-columns: 1fr; }
+    .links { grid-template-columns: 1fr 1fr; }
     .stats { grid-template-columns: repeat(3, 1fr); }
     .top .crumb { display: none; }
   }

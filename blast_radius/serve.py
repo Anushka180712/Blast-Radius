@@ -74,7 +74,8 @@ def home_page(db: Store, notice: impact.TargetError | None = None, query: str = 
         "<h1>What will this change <em>touch</em>?</h1>",
         f"<p>Pick something in <b>{e(s['name'])}</b> you are about to change. You get the code that depends on it, "
         "the tests that reach it, the callers no test reaches, the files that quietly change with it, and the "
-        "people who know it best. Search by name, <code>Class.method</code> or <code>path.py:line</code>.</p>",
+        "people who know it best. Coding agents ask the same graph over MCP. "
+        "Search by name, <code>Class.method</code> or <code>path.py:line</code>.</p>",
         '<div class="tries"><span>Try</span>',
         *(f'<a href="{e(_link(x))}">{e(_short(x))}</a>' for x in present),
         f"</div></div>{HERO_ART}</div></section>",
@@ -142,6 +143,8 @@ def home_page(db: Store, notice: impact.TargetError | None = None, query: str = 
         parts.append('<p class="empty">No hidden pairs in the history that was read.</p>')
     parts.append("</section></div>")
 
+    parts.append(_connections(db))
+
     notes = decisions.recent(db, limit=4)
     parts.append('<section class="card c-why"><h2>Why the code is the way it is</h2>')
     if notes:
@@ -178,6 +181,55 @@ def home_page(db: Store, notice: impact.TargetError | None = None, query: str = 
         HEADER=header(True, query).replace('<div class="crumb" id="crumb"></div>', _crumb(s)),
         BODY="\n".join(parts),
         SCRIPTS=script_tag(asset("search.js")),
+    )
+
+
+NOT_FOUND_PAGE = (
+    '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+    '<meta name="viewport" content="width=device-width, initial-scale=1"><title>Not found - blast radius</title>'
+    "<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#faf9f6;color:#1f2124;"
+    "font:15px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif}"
+    "main{text-align:center;padding:24px}h1{font:500 28px/1.2 Georgia,serif;margin:0 0 8px}"
+    "p{margin:0;color:#4a4d52}a{color:#b0410f;text-underline-offset:3px}</style></head>"
+    '<body><main><h1>Nothing here</h1><p>That page does not exist. <a href="/">Back to the front page</a>.</p>'
+    "</main></body></html>"
+)
+
+
+# The relationships a report walks, in the order a reader meets them, with how to say each one.
+CONNECTIONS = [
+    ("Function", "CALLS", "Function", "calls", "who depends on what"),
+    ("Function", "EXERCISES", "Function", "test paths", "which tests reach which code"),
+    ("Commit", "MODIFIED", "Function", "edits", "which commit changed which function"),
+    ("Person", "AUTHORED", "Commit", "commits", "who wrote them"),
+    ("File", "CO_CHANGES_WITH", "File", "co-change pairs", "what moves together"),
+    ("Decision", "ABOUT", "Function", "decisions", "why the code is the way it is"),
+    ("Function", "BROKE", "Function", "breakages", "which changes broke which tests"),
+    ("Claim", "CLAIMS", "Function", "claims", "what agents are working on now"),
+]
+
+
+def _connections(db: Store) -> str:
+    """A strip that shows what the graph links, with live counts from the store."""
+    counts = {
+        (r["a"], r["t"], r["b"]): r["n"]
+        for r in db.rows("MATCH (a)-[r]->(b) RETURN labels(a)[0] AS a, type(r) AS t, labels(b)[0] AS b, count(*) AS n")
+    }
+    e = html.escape
+    items = []
+    for a, rel, b, noun, what in CONNECTIONS:
+        n = counts.get((a, rel, b), 0)
+        if n == 0 and rel in ("BROKE", "CLAIMS"):
+            continue  # appear once someone records them
+        items.append(
+            f'<li><b>{_num(n)}</b> {e(noun)}<span class="what">{e(what)}</span>'
+            f"<code>({e(a)})-[:{e(rel)}]->({e(b)})</code></li>"
+        )
+    return (
+        '<section class="card c-graph"><h2>One graph, one file</h2>'
+        '<p class="sub">Every report is a walk over these relationships, stored together in a single Relate file. '
+        "Calls, tests, history, people and decisions answer more together than any one of them alone.</p>"
+        f'<ul class="links">{"".join(items)}</ul></section>'
     )
 
 
@@ -249,7 +301,7 @@ class _Handler(BaseHTTPRequestHandler):
             elif url.path == "/healthz":
                 self._send(HTTPStatus.OK, "text/plain", b"ok\n")
             else:
-                self._send(HTTPStatus.NOT_FOUND, "text/plain", b"not found\n")
+                self._html(NOT_FOUND_PAGE, HTTPStatus.NOT_FOUND)
         except (StoreError, relate.Error) as exc:
             log.error("could not answer %s: %s", url.path, exc)
             self._send(HTTPStatus.INTERNAL_SERVER_ERROR, "text/plain", f"store error: {exc}\n".encode())

@@ -61,3 +61,9 @@
 
   .avatar { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; flex: none;
          font: 600 10.5px/1 var(--sans); color: #fff; letter-spacing: .02em; }
+
+  @media (max-width: 720px) {
+    .top { height: auto; flex-wrap: wrap; gap: 10px 16px; padding: 10px 16px; }
+    .crumb { display: none; }
+    .search { order: 3; flex: 1 1 100%; }
+  }

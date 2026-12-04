@@ -91,7 +91,7 @@
   .more:hover { color: var(--ink); }
   .note { color: var(--muted); font-size: 12.5px; margin: 8px 0 0; }
   .cmd { background: var(--sage-wash); border: 1px solid #d3e3cd; border-left: 3px solid var(--test); border-radius: 8px; padding: 12px 14px; }
-  .cmd code { display: block; font: 12px/1.6 var(--mono); white-space: pre-wrap; word-break: break-all; color: var(--soft); max-height: 7.2em; overflow: auto; }
+  .cmd code { display: block; font: 12px/1.7 var(--mono); white-space: pre; color: var(--soft); max-height: 9.5em; overflow: auto; }
   .copy { margin-top: 10px; border: 1px solid var(--rule-strong); background: var(--surface); border-radius: 6px; padding: 4px 10px;
           font-size: 12px; cursor: pointer; }
   .copy:hover { border-color: var(--soft); }
@@ -125,7 +125,7 @@
   .ring { fill: none; stroke: var(--rule); }
   .ring.r1 { fill: #fdf6e8; stroke: #efd9ae; } .ring.r2 { fill: #f3f7f0; stroke: #d5e4cf; } .ring.r3 { fill: #f8f1f6; stroke: #e6d2e1; }
   .ring.test { stroke: #d9e2c4; stroke-dasharray: 3 5; }
-  .ring-label { fill: var(--muted); font: 500 12px var(--sans); }
+  .ring-label { fill: var(--muted); font: 500 calc(11.5px * var(--k, 1)) var(--sans); letter-spacing: .02em; }
   .ring-label.r1 { fill: var(--amber); } .ring-label.r2 { fill: var(--sage); } .ring-label.r3 { fill: var(--plum); }
   .edge { fill: none; stroke: var(--rule-strong); stroke-width: 1.2; }
   .edge.r1 { stroke: #e7c27f; } .edge.r2 { stroke: #a9c59e; } .edge.r3 { stroke: #cfa6c6; }
@@ -137,7 +137,8 @@
   .node.dependent.r1 circle { fill: var(--hop1); } .node.dependent.r2 circle { fill: var(--hop2); } .node.dependent.r3 circle { fill: var(--hop3); }
   .node.untested circle { fill: var(--surface) !important; stroke: var(--accent); stroke-width: 2; }
   .node.test rect { fill: var(--test); }
-  .node text { font: 12.5px var(--mono); fill: var(--soft); paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
+  .node text { font: calc(12px * var(--k, 1)) var(--mono); fill: var(--soft); paint-order: stroke; stroke: var(--bg);
+               stroke-width: calc(4px * var(--k, 1)); stroke-linejoin: round; }
   .node.target text { fill: var(--ink); font-weight: 600; }
   .node.test text { fill: var(--muted); }
   .node text.hover-only { display: none; }
@@ -171,7 +172,9 @@
 
   @media (max-width: 960px) {
     .layout { grid-template-columns: 1fr; grid-template-rows: auto 75vh; height: auto; }
-    .report { border-right: 0; border-bottom: 1px solid var(--rule); }
+    .report { border-right: 0; border-bottom: 1px solid var(--rule); padding: 24px 20px 40px; }
+    .legend { border-radius: 12px; right: 16px; left: 16px; bottom: 12px; }
+    .replay { left: 12px; right: 12px; }
   }
 </style>
 </head>
@@ -291,7 +294,7 @@
           + learned.map((x) => `<code>${esc(short(x.id))}</code> <small>${x.broke_before}×</small>`).join(", ") + `</p>`;
   }
   html += r.tests.command
-    ? `<div class="cmd"><code>${esc(r.tests.command)}</code><button class="copy" id="copy" type="button">Copy command</button></div>`
+    ? `<div class="cmd"><code>${esc(r.tests.command.split(" ").join("\n       ").replace("\n       ", " "))}</code><button class="copy" id="copy" type="button">Copy command</button></div>`
     : `<p class="note">No test reaches this code through the call graph.</p>`;
   html += `</section>`;
 
@@ -308,7 +311,7 @@
           + `</ol></section>`;
   }
   if (r.reviewers.total) {
-    html += `<section class="block b-people"><h2><span>Who to ask</span> <small>${count(r.reviewers)}</small></h2>`
+    html += `<section class="block b-people"><h2><span>Best reviewers</span> <small>${count(r.reviewers)}</small></h2>`
           + list("reviewers", r.reviewers.items, (p) =>
               `<li class="item" data-person="${esc(p.name)}"><span class="who">${avatar(p.name)}<span class="name plain">${esc(p.name)}</span></span><span class="meta">${plural(p.commits, "commit", "commits")} · ${day(p.last_ts)}</span></li>`)
           + `</section>`;
@@ -602,7 +605,14 @@
 
   // ---------------------------------------------------------------- pan and zoom
   let view;
-  const apply = () => svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.h}`);
+  const scale = () => {
+    const b = svg.getBoundingClientRect();
+    return b.width && b.height ? Math.max(view.w / b.width, view.h / b.height) : 1;
+  };
+  const apply = () => {
+    svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.h}`);
+    svg.style.setProperty("--k", scale().toFixed(3)); // keeps labels the same size on screen
+  };
   function fit() {
     const withTests = !canvas.classList.contains("tests-off") && graph.tests.length;
     const e = (withTests ? testRadius : centreRadius + Math.max(1, maxRing) * STEP) + 120;
@@ -611,7 +621,6 @@
   }
   fit();
   $("#reset").addEventListener("click", fit);
-  const scale = () => { const b = svg.getBoundingClientRect(); return Math.max(view.w / b.width, view.h / b.height); };
   svg.addEventListener("wheel", (ev) => {
     ev.preventDefault();
     const b = svg.getBoundingClientRect(), s = scale();

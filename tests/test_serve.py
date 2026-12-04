@@ -26,6 +26,13 @@ def test_home_lists_hotspots_and_links(app):
     assert "{{" not in page
 
 
+def test_home_shows_what_the_graph_connects(app):
+    page = app.home()
+    assert "One graph, one file" in page
+    assert "(Function)-[:CALLS]->(Function)" in page
+    assert "[:CLAIMS]" not in page  # only shown once someone has claimed something
+
+
 def test_radius_page_is_live(app):
     status, page = app.radius("normalize", "2")
     assert status == HTTPStatus.OK
@@ -87,6 +94,9 @@ def test_http_round_trip(store_path):
         with pytest.raises(urllib.error.HTTPError) as err:
             urllib.request.urlopen(req, timeout=30)
         assert err.value.code == 403
+        with pytest.raises(urllib.error.HTTPError) as err:
+            urllib.request.urlopen(base + "/nowhere", timeout=30)
+        assert err.value.code == 404 and b"Back to the front page" in err.value.read()
     finally:
         proc.terminate()
         proc.wait(10)

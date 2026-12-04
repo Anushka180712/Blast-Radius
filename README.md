@@ -4,6 +4,11 @@ Know what a change will touch before you make it: the code that depends on it, t
 reach it, the callers no test reaches, the files that quietly change with it, and the people
 who know it best.
 
+Each of those answers lives somewhere different: the call graph, the test suite, git history,
+CODEOWNERS, a reviewer's memory. Blast Radius joins them in one [Relate](https://relatedb.ai)
+graph, stored as a single file, so one question gets one connected answer, for a person at a
+terminal, a coding agent over MCP, or a pull request in CI.
+
 ![The blast radius of click's term_len function](docs/view.png)
 
 ## Try it in a minute
@@ -23,14 +28,20 @@ the graph from one caller to the next. The same answers are available at the ter
 
 ```text
 $ blast --store data/click.rl impact term_len
-click._compat:term_len   risk 47/100 (medium)
+click._compat:term_len   risk 52/100 (medium)
 src/click/_compat.py:536   term_len(x: str) -> int
 
   why  22 functions depend on this code
        8 of them are not reached by any test
        1 file usually changes alongside it with no import linking them
+       1 recorded decision explains why this code is the way it is; read before changing it
 
-Depends on it (22)  showing 5 of 22
+Why it is this way (2)
+  Measures display width after stripping ANSI escape codes, so styled text still lines
+  up in help output and progress bars. Use it instead of len() for anything printed to a
+  terminal.
+
+Depends on it (22)  showing 3 of 22
   ProgressBar.render_progress  direct  untested
   HelpFormatter.write_dl       direct  3 tests
   wrap_text                    direct  18 tests
@@ -145,6 +156,10 @@ for a person at a terminal or an agent over MCP.
 | What will no test notice? | dependents with no incoming `EXERCISES` | derived |
 | What changes with it? | `(:File)-[:CO_CHANGES_WITH]->(:File)` | git history |
 | Who knows it? | `(:Person)-[:KNOWS]->(:Function)` | function-level git history |
+| Who owns it? | `(:Owner)-[:OWNS]->(:File)` | CODEOWNERS |
+| Why is it like this? | `(:Decision)-[:ABOUT]->(:Function)` | recorded by people and agents |
+| What broke last time? | `(:Function)-[:BROKE]->(:Function {is_test})` | failing test runs |
+| Who is changing it now? | `(:Claim)-[:CLAIMS]->(:Function)` | agents and people at work |
 
 ### What sets it apart
 
@@ -186,8 +201,9 @@ and `decorators.py` and `exceptions.py` share 22, with no code path between eith
   - An in-memory store would vanish with the process, and a directory store adds nothing
     here: the graph for a mid-sized project is around 14 MB.
 - **What the graph models:** the code (files, classes, functions, calls, inheritance,
-  imports), the test suite's reach into it, and its history (commits, the functions each
-  commit modified, authors, referenced issues, and file co-change). Everything is queried
+  imports), the test suite's reach into it, its history (commits, the functions each commit
+  modified, authors, referenced issues, and file co-change), CODEOWNERS, and what people and
+  agents add while they work: decisions, breakages and claims. Everything is queried
   in-process with Cypher; nothing runs over the network.
 
 Relate features in use:
