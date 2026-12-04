@@ -74,11 +74,13 @@ def home_page(db: Store, notice: impact.TargetError | None = None, query: str = 
         "<h1>What will this change <em>touch</em>?</h1>",
         f"<p>Pick something in <b>{e(s['name'])}</b> you are about to change. You get the code that depends on it, "
         "the tests that reach it, the callers no test reaches, the files that quietly change with it, and the "
-        "people who know it best. Coding agents ask the same graph over MCP. "
-        "Search by name, <code>Class.method</code> or <code>path.py:line</code>.</p>",
+        "people who know it best. Coding agents ask the same graph over MCP.</p>",
         '<div class="tries"><span>Try</span>',
         *(f'<a href="{e(_link(x))}">{e(_short(x))}</a>' for x in present),
-        f"</div></div>{HERO_ART}</div></section>",
+        "</div>",
+        '<p class="own">Exploring your own project? Run <code>blast open path/to/repo</code> '
+        "or <code>blast open https://github.com/owner/project</code> with any git URL.</p>",
+        f"</div>{HERO_ART}</div></section>",
         '<main class="page">',
     ]
 
@@ -171,8 +173,8 @@ def home_page(db: Store, notice: impact.TargetError | None = None, query: str = 
     parts.append("</section>")
 
     parts.append(
-        f"<footer>{e(s['name'])} at {e(s['head'])} · {_num(s['calls'])} call edges · "
-        "read-only, served from this machine</footer></main>"
+        f"<footer><p>{e(s['name'])} at {e(s['head'])} · {_num(s['calls'])} call edges · "
+        "read-only, served from this machine</p></footer></main>"
     )
     return fill(
         asset("home.html"),

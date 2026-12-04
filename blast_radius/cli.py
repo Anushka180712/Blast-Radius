@@ -270,6 +270,26 @@ def cmd_coupling(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_open(args: argparse.Namespace) -> int:
+    from . import sources
+    from .serve import serve
+
+    store = args.store or os.environ.get("BLAST_RADIUS_STORE")
+    src, stats = sources.prepare(args.target, store, rebuild=args.rebuild, max_commits=args.max_commits)
+    if stats:
+        print(
+            f"built {src.store}: {stats['Function']} functions, {stats['CALLS']} calls, "
+            f"{stats['Commit']} commits ({stats['seconds']}s)",
+            flush=True,
+        )
+    else:
+        print(f"{src.store} is up to date with {src.repo}", flush=True)
+    if args.no_serve:
+        return 0
+    serve(src.store, host=args.host, port=args.port, open_browser=not args.no_browser)
+    return 0
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     from .serve import serve
 
@@ -325,6 +345,17 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--store", default=argparse.SUPPRESS, help=store_help)
         if json_flag:
             sp.add_argument("--json", action="store_true", help="print machine-readable JSON")
+
+    sp = sub.add_parser("open", help="analyse any repository (a path or a git URL) and open the explorer on it")
+    sp.add_argument("target", help="a local repository, or a URL such as https://github.com/owner/project")
+    sp.add_argument("--rebuild", action="store_true", help="rebuild the store even if it is up to date")
+    sp.add_argument("--max-commits", type=int, default=2000, help="how much history to read (default: 2000)")
+    sp.add_argument("--host", default="127.0.0.1")
+    sp.add_argument("--port", type=int, default=8765)
+    sp.add_argument("--no-browser", action="store_true", help="do not open a browser tab")
+    sp.add_argument("--no-serve", action="store_true", help="only build the store, then exit")
+    common(sp, json_flag=False)
+    sp.set_defaults(func=cmd_open)
 
     sp = sub.add_parser("ingest", help="build a store from a repository")
     sp.add_argument("repo", help="path to a git repository")

@@ -48,6 +48,46 @@ Depends on it (22)  showing 3 of 22
   ...
 ```
 
+### On your own project
+
+click is only the sample. Point `blast open` at any Python repository, as a local path or a
+git URL, and it builds the graph and opens the explorer on it:
+
+```sh
+blast open .                                         # the repository you are in
+blast open ~/code/my-service                         # any local checkout
+blast open https://github.com/pallets/itsdangerous   # or any git URL (https, ssh, git@)
+```
+
+A local repository gets its store next to it as `blast-radius.rl`. A URL is cloned once into
+`~/.cache/blast-radius/` and pulled again on later runs. The graph is rebuilt only when the
+repository has new commits, so the second `blast open` starts at once. `--no-serve` only builds
+the store, `--rebuild` forces a fresh build, and every other command takes the store with
+`--store`. Reading click's last 2,000 commits (the default, see `--max-commits`) takes about 15
+seconds; small projects take a second or two.
+
+![The explorer on another project, itsdangerous](docs/any-repo.png)
+
+## A look around
+
+**The front page** shows where a change travels furthest, files that change together with no
+code linking them, the relationships in the graph with live counts, and recorded decisions.
+
+![The explorer's front page for click](docs/explore.png)
+
+**History replay** steps through every commit that touched the code on screen. Each one sends
+a wave from what it changed out to everything that depends on it; fixes show in amber.
+
+![History replay over term_len's callers](docs/history.png)
+
+**On a pull request**, the GitHub Action posts the same report as a comment and keeps it up to
+date. See it on [pull request #1](https://github.com/Anushka180712/Blast-Radius/pull/1).
+
+<p><img src="docs/phone.png" width="260" alt="A report on a phone" align="right">
+<b>On a phone</b>, the report and the graph stack, so a reviewer can check a blast radius from
+a link in a chat.</p>
+<br clear="right">
+
 ## Features
 
 **Before a change**
@@ -93,6 +133,7 @@ everything since a revision. A name that does not resolve returns the closest ma
 **Ways to use it**
 
 - A terminal report, or bounded JSON with the same shape everywhere.
+- `blast open`: build the graph for any repository, by path or git URL, and open the explorer.
 - `blast serve`: a local explorer with search, a radial graph and click-through between reports.
 - `blast view`: one report as a single offline HTML file to attach or share.
 - **History replay** in both pages: a slider (or Play) over every commit that touched the code
@@ -259,6 +300,7 @@ flowchart LR
 | `breaks.py` | Learning from breakage: JUnit and node-id parsing, `BROKE` edges, and how they rank reports. |
 | `journal.py` | The JSON Lines journals beside a store, and short, retried write access to it. |
 | `backtest.py` | Scores past blast radii against the fix commits that followed them. |
+| `sources.py` | `blast open`: finds or clones a repository from a path or git URL and rebuilds its store only when HEAD moves. |
 | `owners.py` | CODEOWNERS rules (gitignore-style patterns, last match wins), read at ingestion. |
 
 ### Data model
@@ -396,8 +438,6 @@ blast --store ../myproject.rl diff HEAD~3     # or of the last three commits
 Ingesting click (1,186 functions, 2,190 commits) takes about 20 seconds on a laptop.
 
 ### The explorer
-
-![The explorer's front page for click](docs/explore.png)
 
 `blast serve` starts with the places a change travels furthest and the hidden file pairs.
 Switch the graph to **History** to replay the commits that shaped the code on screen. Every
