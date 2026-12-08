@@ -9,7 +9,7 @@ import os
 import shutil
 import time
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from itertools import combinations
 
 from . import breaks, decisions, gitlog, journal, jsparse, owners
@@ -386,18 +386,18 @@ def _issue_base(url: str) -> str:
     return ""
 
 
-def _exercises(modules, funcs, calls) -> list[dict]:
+def _exercises(modules, funcs, calls) -> Iterator[dict]:
     """Which tests exercise a function, and how directly.
 
     The chain may pass through test helpers; only the shortest one is kept. A
     breadth-first walk per test is done here rather than as a variable-length
     match, which on a suite the size of Django's would enumerate every path.
+    Rows are yielded, not collected: VS Code has 3.4 million of them.
     """
     out: dict[str, list[str]] = {}
     for a, b in calls:
         out.setdefault(a, []).append(b)
     in_tests = {f.id: modules[f.module].is_test for f in funcs.values()}
-    rows = []
     for t in sorted(f.id for f in funcs.values() if f.is_test):
         seen = {t}
         frontier = [t]
@@ -410,23 +410,28 @@ def _exercises(modules, funcs, calls) -> list[dict]:
                     seen.add(b)
                     nxt.append(b)
                     if not in_tests.get(b, True):
-                        rows.append({"t": t, "f": b, "depth": depth})
+                        yield {"t": t, "f": b, "depth": depth}
             frontier = nxt
             if not frontier:
                 break
-    return rows
 
 
 def _derive(db: Store, modules, funcs, calls) -> None:
     """Materialise edges and counts that every query needs, so reads stay one or two hops."""
     step = time.monotonic()
-    exercises = _exercises(modules, funcs, calls)
-    db.run_batched(
+    tests: dict[str, int] = {}  # how many tests reach each function, counted on the way past
+
+    def counted(rows):
+        for row in rows:
+            tests[row["f"]] = tests.get(row["f"], 0) + 1
+            yield row
+
+    linked = db.run_batched(
         "UNWIND $rows AS row MATCH (t:Function {id: row.t}), (f:Function {id: row.f}) "
         "CREATE (t)-[:EXERCISES {depth: row.depth}]->(f)",
-        exercises,
+        counted(_exercises(modules, funcs, calls)),
     )
-    log.debug("linked %d tests to the code they reach (%.1fs)", len(exercises), time.monotonic() - step)
+    log.debug("linked %d tests to the code they reach (%.1fs)", linked, time.monotonic() - step)
     step = time.monotonic()
     # Expertise: how often each person changed a function, and when they last did.
     db.run(
@@ -448,9 +453,6 @@ def _derive(db: Store, modules, funcs, calls) -> None:
     for a, b in calls:
         if not in_tests.get(a, True) and b in callers:
             callers[b].add(a)
-    tests: dict[str, int] = {}
-    for row in exercises:
-        tests[row["f"]] = tests.get(row["f"], 0) + 1
     db.run_batched(
         "UNWIND $rows AS row MATCH (f:Function {id: row.id}) SET f.fan_in = row.fan_in, f.test_count = row.tests",
         (
