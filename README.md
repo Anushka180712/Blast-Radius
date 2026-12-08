@@ -1,39 +1,55 @@
 # Blast Radius
 
-Know what a change will touch before you make it: the code that depends on it, the tests that
-reach it, the callers no test reaches, the files that quietly change with it, and the people
-who know it best.
+**Know what a change will touch before you make it.**
 
-Each of those answers lives somewhere different: the call graph, the test suite, git history,
-CODEOWNERS, a reviewer's memory. Blast Radius joins them in one [Relate](https://relatedb.ai)
-graph, stored as a single file, so one question gets one connected answer, for a person at a
-terminal, a coding agent over MCP, or a pull request in CI.
+[![ci](https://github.com/Anushka180712/Blast-Radius/actions/workflows/ci.yml/badge.svg)](https://github.com/Anushka180712/Blast-Radius/actions/workflows/ci.yml)
+
+[Live demo](https://anushka180712.github.io/Blast-Radius/) ·
+[Quick start](#quick-start) ·
+[Your own project](#open-your-own-project) ·
+[Features](#features) ·
+[How it uses Relate](#how-it-uses-relate) ·
+[Architecture](#architecture)
+
+Pick a function you are about to change. Blast Radius tells you:
+
+- **what depends on it**, ranked, with the exact call chain for each caller;
+- **which tests reach it**, the `pytest` command to run them, and the callers *no* test reaches;
+- **what quietly changes with it**: files that move in the same commits with no import between them;
+- **why it is written that way**, from decisions people and coding agents recorded;
+- **who to ask**, and who to call first if it breaks;
+- **how risky the change is**: a score from 0 to 100, always with the reasons behind it.
+
+Each answer normally lives somewhere different: the call graph, the test suite, git history,
+CODEOWNERS, someone's memory. Blast Radius joins them in one [Relate](https://relatedb.ai)
+graph, stored as a single file, so one question gets one connected answer: for a person in the
+browser or terminal, a coding agent over MCP, or a pull request in CI.
 
 ![The blast radius of click's term_len function](docs/view.png)
 
-## Try it in a minute
+## Quick start
 
-**No install:** a static snapshot of the explorer, with 58 reports from click, is at
-<https://anushka180712.github.io/Blast-Radius/>.
+**Without installing anything**, open the [live demo](https://anushka180712.github.io/Blast-Radius/):
+a static snapshot of the explorer with 58 reports from [pallets/click](https://github.com/pallets/click).
 
-**On your machine** you need Python 3.10 or newer and git. There is no database server to run:
-Relate is a library, installed with the package, and the graph is one file in this repository.
-The repository ships with a graph of [pallets/click](https://github.com/pallets/click), so there
-is nothing to build first.
+**On your machine** you need Python 3.10+ and git. No database server: Relate is a library that
+installs with the package, and the graph of click ships in this repository.
 
 ```sh
 git clone https://github.com/Anushka180712/Blast-Radius.git && cd Blast-Radius
 python3 -m venv .venv
-source .venv/bin/activate          # on Windows: .venv\Scripts\activate
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -e .
 blast --store data/click.rl serve --open
 ```
 
-`blast` lives inside the virtual environment, so in a new terminal run
-`source .venv/bin/activate` again first; "command not found: blast" means it is not active.
+Your browser opens on <http://localhost:8765>. Search any function, read its report, and click
+through the graph from one caller to the next.
 
-That opens <http://localhost:8765>: search for any function, read its report, and click through
-the graph from one caller to the next. The same answers are available at the terminal:
+> `blast` lives in the virtual environment. In a new terminal, run `source .venv/bin/activate`
+> first; "command not found: blast" means it is not active.
+
+The same answers at the terminal:
 
 ```text
 $ blast --store data/click.rl impact term_len
@@ -45,11 +61,6 @@ src/click/_compat.py:536   term_len(x: str) -> int
        1 file usually changes alongside it with no import linking them
        1 recorded decision explains why this code is the way it is; read before changing it
 
-Why it is this way (2)
-  Measures display width after stripping ANSI escape codes, so styled text still lines
-  up in help output and progress bars. Use it instead of len() for anything printed to a
-  terminal.
-
 Depends on it (22)  showing 3 of 22
   ProgressBar.render_progress  direct  untested
   HelpFormatter.write_dl       direct  3 tests
@@ -57,118 +68,71 @@ Depends on it (22)  showing 3 of 22
   ...
 ```
 
-### On your own project
+## Open your own project
 
-click is only the sample. Point `blast open` at any Python repository, as a local path or a
-git URL, and it builds the graph and opens the explorer on it:
+click is only the sample. In the explorer, paste a GitHub (or any git) URL, or the path of a
+folder on your computer, into **Open another project**:
+
+![Open another project, on the explorer's front page](docs/open.png)
+
+A URL is cloned; a folder is read where it is. A progress page follows, and then the explorer
+switches to your project. From the terminal it is one command:
 
 ```sh
 blast open .                                         # the repository you are in
 blast open ~/code/my-service                         # any local checkout
-blast open https://github.com/pallets/itsdangerous   # or any git URL (https, ssh, git@)
+blast open https://github.com/pallets/itsdangerous   # any git URL (https, ssh, git@)
 ```
 
-**Which repositories work.** Any git repository with Python in it, local or remote, public or
-one you can clone. The call graph, tests and blind spots come from the Python code. History
-(co-change, owners, who to ask) is read for every file, so in a mixed-language project those
-cover the other languages too. A repository with no Python at all is refused with a message
-that says so; other languages are not parsed yet.
+**Which repositories work.** Any git repository with Python in it, public or one you can clone.
+The call graph, tests and blind spots come from the Python code; history (co-change, owners, who
+to ask) is read for every file, so mixed-language projects get those for all their files. A
+repository with no Python is refused with a message that says so; other languages are not
+parsed yet.
 
-A local repository gets its store next to it as `blast-radius.rl`. A URL is cloned once into
-`~/.cache/blast-radius/` and pulled again on later runs. The graph is rebuilt only when the
-repository has new commits, so the second `blast open` starts at once. `--no-serve` only builds
-the store, `--rebuild` forces a fresh build, and every other command takes the store with
-`--store`. Reading click's last 2,000 commits (the default, see `--max-commits`) takes about 15
-seconds; small projects take a second or two.
+**Where things go.** A folder gets its store next to it as `blast-radius.rl`; a URL is cloned
+into `~/.cache/blast-radius/`. The graph is rebuilt only when there are new commits, so opening
+a project again is instant. Reading click's last 2,000 commits takes about 15 seconds; small
+projects take a second or two. `--rebuild` forces a fresh build and `--no-serve` only builds.
 
 ![The explorer on another project, itsdangerous](docs/any-repo.png)
 
 ## A look around
 
-**The front page** shows where a change travels furthest, files that change together with no
-code linking them, the relationships in the graph with live counts, and recorded decisions.
+| | |
+| --- | --- |
+| ![The explorer's front page](docs/explore.png) | ![History replay](docs/history.png) |
+| **The front page**: where a change travels furthest, files that change together with nothing linking them, the graph's relationships with live counts, and recorded decisions. | **History replay**: every commit that touched the code on screen, as a wave from what it changed out to everything that depends on it. Fixes show in amber. |
 
-![The explorer's front page for click](docs/explore.png)
-
-**History replay** steps through every commit that touched the code on screen. Each one sends
-a wave from what it changed out to everything that depends on it; fixes show in amber.
-
-![History replay over term_len's callers](docs/history.png)
-
-**On a pull request**, the GitHub Action posts the same report as a comment and keeps it up to
-date. See it on [pull request #1](https://github.com/Anushka180712/Blast-Radius/pull/1).
-
-<p><img src="docs/phone.png" width="260" alt="A report on a phone" align="right">
-<b>On a phone</b>, the report and the graph stack, so a reviewer can check a blast radius from
-a link in a chat.</p>
-<br clear="right">
+**On a pull request**, the [GitHub Action](#in-ci) posts the same report as a comment and keeps it
+up to date. See a real one on [pull request #1](https://github.com/Anushka180712/Blast-Radius/pull/1).
+**On a phone**, the report and graph stack, so a reviewer can check a link from a chat.
 
 ## Features
 
-**Before a change**
+| | What you get | How |
+| --- | --- | --- |
+| **Ranked dependents** | Every caller up to six calls away, ranked by distance, edge confidence and reach, each with its call chain | `blast impact NAME` |
+| **Tests and blind spots** | The tests that reach the change, the narrowest `pytest` command, and callers no test reaches | in every report |
+| **Risk score** | 0 to 100 with the sentences that produced it; `--max-risk` fails CI above a limit | in every report |
+| **Hidden coupling** | Files that change together with no import or call between them | `blast coupling` |
+| **Decision memory** | Why code is the way it is, shown in every later report on it | `blast remember`, `blast why` |
+| **Who to ask, who to call** | Reviewers ranked by recent work on this code; an escalation path from CODEOWNERS | in every report |
+| **Learning from breakage** | Tests that broke after a change run first next time | `blast learn`, `blast fragile` |
+| **Claims for parallel agents** | Agents claim code; overlapping blast radii are flagged in one transaction | `blast claim`, `release`, `claims` |
+| **Guard before each edit** | A short briefing an agent reads before editing; can stop risky edits | `blast guard` |
+| **Backtested** | How often past blast radii held the code the next fixes touched (60% vs 22% for the diff) | `blast backtest` |
+| **Explorer** | Search, radial graph, history replay, click-through, open any project | `blast serve`, `blast open` |
+| **Shareable pages** | One report as an offline HTML file, or a static site for any host | `blast view`, `blast site` |
+| **Coding agents** | Eleven MCP tools, including recording decisions and claims | `blast mcp` |
+| **Pull requests** | A GitHub Action that comments the report and keeps it current | [`action.yml`](action.yml) |
+| **Your uncommitted work** | The combined blast radius of what you changed | `blast diff` |
+| **Anything else** | Hotspots, search by meaning, read-only Cypher | `blast hotspots`, `find`, `query` |
 
-- **Ranked dependents.** Every function that calls the target, directly or up to six calls
-  away, ranked by distance, how sure each call edge is and how widely the caller is used. Each
-  one carries the exact call chain that links it to the change.
-- **Tests to run.** The tests that reach the change through the call graph, and the narrowest
-  `pytest` command that runs them.
-- **Blind spots.** Dependents that no test reaches, so a mistake there would pass CI.
-- **Hidden coupling.** Files that keep changing in the same commits as the target although no
-  import or call connects them.
-- **Decision memory.** Short notes on *why* code is the way it is, recorded by a person or a
-  coding agent and shown in every later report on that code. See [below](#decision-memory).
-- **Who to ask, and who to call.** Reviewers ranked by how much and how recently they changed
-  this code and its callers, plus an ordered escalation path that starts with CODEOWNERS and
-  skips people who have stopped contributing.
-- **Learning from breakage.** When tests fail after a change, `blast learn` records which
-  changed functions broke which tests. Later reports on that code run those tests first, lift
-  the callers they cover, and say so in the risk reasons. See [below](#learning-from-breakage).
-- **Claims for parallel work.** Agents (or people) claim the code they are about to change; a
-  claim covers its blast radius too, so two agents hear about a collision even when they edit
-  different functions. See [below](#claims-for-parallel-work).
-- **Backtested.** `blast backtest` replays past commits and checks whether their blast radius
-  pointed at the code that the next fixes touched. See [below](#how-good-is-the-prediction).
-- **A risk score with reasons.** 0 to 100, always with the sentences that produced it.
-- **Recent history.** The commits that touched the code, with fixes and referenced issues marked.
-
-**Targets.** A function or method (`term_len`, `Context.invoke`, `click.core:Context.invoke`),
-a class (it and all its methods), a file, a `path.py:LINE`, your uncommitted changes, or
-everything since a revision. A name that does not resolve returns the closest matches, never a guess.
-
-**Across the repository**
-
-- `blast hotspots`: code where a change travels far and few tests notice.
-- `blast coupling`: file pairs that change together with nothing linking them.
-- `blast find`: functions by description ("wrap help text to terminal width").
-- `blast fragile`: code whose changes have broken the most tests.
-- `blast backtest`: how often past blast radii contained the code that later needed a fix.
-- `blast why`: decisions about a target, decisions matching some words by meaning, or the latest.
-- `blast query`: any read-only Cypher against the graph.
-
-**Ways to use it**
-
-- A terminal report, or bounded JSON with the same shape everywhere.
-- `blast open`: build the graph for any repository, by path or git URL, and open the explorer.
-- `blast serve`: a local explorer with search, a radial graph and click-through between reports.
-- `blast view`: one report as a single offline HTML file to attach or share.
-- `blast site`: a static snapshot of the explorer (front page plus linked reports) for any web
-  host. The [live demo](https://anushka180712.github.io/Blast-Radius/) is built with it.
-- **History replay** in both pages: a slider (or Play) over every commit that touched the code
-  in the picture. Each commit sends a wave out from what it changed along the call chains to
-  everything that depends on it, fixes in amber, and leaves heat behind on code that changes often.
-- `blast mcp`: eleven tools for coding agents over MCP, including recording decisions.
-- `blast guard`: a few-line briefing an agent gets before each edit (decisions, other agents,
-  reach, tests to run afterwards), with optional stops for risky or contested edits.
-- **A pull request comment.** The GitHub Action in this repository posts the report on every
-  pull request and keeps that one comment up to date. See [below](#in-ci).
-- `--max-risk` on `impact` and `diff`: a CI check that fails when a change reaches too far.
-
-**Under the hood**
-
-- One Relate file holds code, tests, history, owners and decisions; readers never block each other.
-- Function-level history: each past diff hunk is mapped onto the function it touched in that
-  version of the file, so ownership survives moves and reformatting.
-- Builds atomically, keeps no email addresses, makes no network calls, needs no server.
+Targets can be a function or method (`term_len`, `Context.invoke`, `click.core:Context.invoke`),
+a class, a file, a `path.py:LINE`, or your uncommitted changes. A name that does not resolve
+returns the closest matches, never a guess. Every command takes `--json` for bounded,
+machine-readable output.
 
 ## How this differs
 
@@ -414,16 +378,7 @@ coupling. It always comes with the sentences that produced it.
 
 ## Setup and run
 
-Prerequisites: Python 3.10 or newer and git.
-
-```sh
-git clone https://github.com/Anushka180712/Blast-Radius.git
-cd Blast-Radius
-python3 -m venv .venv && . .venv/bin/activate
-pip install -r requirements-dev.txt -e .
-```
-
-(`make install` does the same.)
+Install as in the [quick start](#quick-start); `make install` also adds the test tools.
 
 **Explore the committed store** (built from [pallets/click](https://github.com/pallets/click)):
 
@@ -444,25 +399,27 @@ blast query "MATCH (p:Person)-[k:KNOWS]->(f:Function {name: 'invoke'})
              ORDER BY commits DESC LIMIT 5"
 ```
 
-**Build a store for your own project:**
+**Your own project** ([more above](#open-your-own-project)):
 
 ```sh
-blast -v ingest path/to/repo --store myproject.rl
+blast open path/to/repo --no-serve            # build path/to/repo/blast-radius.rl
 cd path/to/repo
-blast --store ../myproject.rl diff            # blast radius of your uncommitted changes
-blast --store ../myproject.rl diff HEAD~3     # or of the last three commits
+blast --store blast-radius.rl diff            # blast radius of your uncommitted changes
+blast --store blast-radius.rl diff HEAD~3     # or of the last three commits
 ```
-
-Ingesting click (1,186 functions, 2,190 commits) takes about 20 seconds on a laptop.
 
 ### The explorer
 
 `blast serve` starts with the places a change travels furthest and the hidden file pairs.
 Switch the graph to **History** to replay the commits that shaped the code on screen. Every
 function name is a link to its own report; in the graph, click a node to pin its call chain and
-follow "Open its blast radius", or double-click it. Press `/` to jump to the search box. The
-server binds to `127.0.0.1`, opens the store read-only, refuses requests addressed to any other
-host name, and sends a strict content security policy. It is meant for your own machine.
+follow "Open its blast radius", or double-click it. Press `/` to jump to the search box, and use
+**Open another project** on the front page to switch to any repository.
+
+The server binds to `127.0.0.1`, opens the store read-only, refuses requests addressed to any
+other host name, and sends a strict content security policy. Opening a project is offered only
+on loopback, and each request must carry a token from the page itself, so another website
+cannot make your explorer clone or read anything. It is meant for your own machine.
 
 ### In CI
 

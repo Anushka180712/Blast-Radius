@@ -10,6 +10,9 @@ from __future__ import annotations
 import html
 import json
 import logging
+import secrets
+import threading
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -19,7 +22,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 import relate
 
-from . import decisions, impact, journal
+from . import decisions, impact, journal, sources
 from .store import Store, StoreError
 from .view import asset, fill, header, render, script_tag, site_script
 
@@ -33,7 +36,7 @@ SECURITY_HEADERS = {
         "connect-src 'self'; img-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
     ),
     "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
+    "Referrer-Policy": "same-origin",  # same-origin posts keep their Origin header
     "Cache-Control": "no-store",
 }
 LOOPBACK = {"127.0.0.1", "localhost", "::1", "[::1]"}
@@ -51,7 +54,13 @@ def _num(n: int) -> str:
     return f"{n:,}"
 
 
-def home_page(db: Store, notice: impact.TargetError | None = None, query: str = "", site: dict | None = None) -> str:
+def home_page(
+    db: Store,
+    notice: impact.TargetError | None = None,
+    query: str = "",
+    site: dict | None = None,
+    open_token: str | None = None,
+) -> str:
     """The front page. With ``site`` (from ``blast site``) it links to static pages instead."""
     href_of = (lambda target: site["links"][target]) if site else _link
     s = impact.summary(db)
@@ -85,6 +94,8 @@ def home_page(db: Store, notice: impact.TargetError | None = None, query: str = 
             "Clone the repository to search every function, or run <code>blast open</code> "
             "on a project of your own.</p>"
             if site
+            else _open_form(open_token)
+            if open_token
             else '<p class="own">Exploring your own project? Run <code>blast open path/to/repo</code> '
             "or <code>blast open https://github.com/owner/project</code> with any git URL.</p>"
         ),
@@ -191,6 +202,61 @@ def home_page(db: Store, notice: impact.TargetError | None = None, query: str = 
         HEADER=header(not site, query, site=site).replace('<div class="crumb" id="crumb"></div>', _crumb(s)),
         BODY="\n".join(parts),
         SCRIPTS=site_script(site["pages"]) if site else script_tag(asset("search.js")),
+    )
+
+
+def _open_form(token: str) -> str:
+    return (
+        '<form class="open" method="post" action="/open" autocomplete="off">'
+        '<label for="open-target">Open another project</label>'
+        f'<input type="hidden" name="token" value="{html.escape(token)}">'
+        '<div class="open-row"><input id="open-target" name="target" type="text" required spellcheck="false" '
+        'placeholder="github.com/owner/project  or  ~/code/my-app">'
+        '<button type="submit">Open</button></div>'
+        '<p class="open-hint">A GitHub or any git URL is cloned; a folder on this computer is read where it is. '
+        "Any repository with Python code works.</p></form>"
+    )
+
+
+def _friendly(exc: Exception, target: str) -> str:
+    """What went wrong, said plainly, with what to try next."""
+    text = str(exc).strip().rstrip(".")
+    if isinstance(exc, FileNotFoundError):
+        return f"There is no folder at {target}. Check the path, or paste a git URL instead"
+    if isinstance(exc, RuntimeError):  # from git
+        last = text.splitlines()[-1] if text else "git failed"
+        low = last.lower()
+        if "not found" in low or "could not read" in low or "authentication" in low:
+            return f"Could not clone {target}. Check the URL, and that the repository is public or you can clone it"
+        return f"Could not clone {target}: {last}"
+    return text[:1].upper() + text[1:]
+
+
+def opening_page(job: dict | None) -> str:
+    """Shown while a repository is being read. It reloads itself until the work is done."""
+    e = html.escape
+    if job is None:
+        title, body, refresh = "Nothing is being opened", '<p><a href="/">Back to the front page</a>.</p>', ""
+    elif job["state"] == "failed":
+        title = "That did not work"
+        body = f'<p class="err">{e(job["error"])}.</p><p><a href="/">Back to the front page</a> to try again.</p>'
+        refresh = ""
+    else:
+        title = f"Opening {job['target']}"
+        body = f'<p class="step"><span class="spin" aria-hidden="true"></span>{e(job["step"])}…</p>'
+        refresh = '<meta http-equiv="refresh" content="1">'
+    return (
+        f'<!doctype html><html lang="en"><head><meta charset="utf-8">{refresh}'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>{e(title)} - blast radius</title>"
+        "<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#faf9f6;color:#1f2124;"
+        "font:15px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif}"
+        "main{max-width:560px;padding:24px}h1{font:500 26px/1.25 Georgia,serif;margin:0 0 12px;word-break:break-all}"
+        "p{margin:0 0 8px;color:#4a4d52}a{color:#b0410f;text-underline-offset:3px}.err{color:#8a2d0b}"
+        ".spin{display:inline-block;width:12px;height:12px;margin-right:10px;border:2px solid #ebe8e1;"
+        "border-top-color:#cf4f1c;border-radius:50%;animation:s 0.8s linear infinite;vertical-align:-1px}"
+        "@keyframes s{to{transform:rotate(360deg)}}</style></head>"
+        f"<body><main><h1>{e(title)}</h1>{body}</main></body></html>"
     )
 
 
@@ -308,6 +374,12 @@ class _Handler(BaseHTTPRequestHandler):
                 self._html(page, status)
             elif url.path == "/api/suggest":
                 self._json(self.app.suggest(q.get("q", "")))
+            elif url.path == "/opening":
+                job = self.app.job(q.get("job", ""))
+                if job and job["state"] == "done":
+                    self._redirect("/")
+                else:
+                    self._html(opening_page(job), HTTPStatus.OK if job else HTTPStatus.NOT_FOUND)
             elif url.path == "/healthz":
                 self._send(HTTPStatus.OK, "text/plain", b"ok\n")
             else:
@@ -315,6 +387,34 @@ class _Handler(BaseHTTPRequestHandler):
         except (StoreError, relate.Error) as exc:
             log.error("could not answer %s: %s", url.path, exc)
             self._send(HTTPStatus.INTERNAL_SERVER_ERROR, "text/plain", f"store error: {exc}\n".encode())
+
+    def do_POST(self) -> None:
+        if not self._host_allowed() or urlsplit(self.path).path != "/open":
+            self._send(HTTPStatus.FORBIDDEN, "text/plain", b"not allowed\n")
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if not 0 <= length <= 4096:
+            self._send(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "text/plain", b"request too large\n")
+            return
+        form = {k: v[0] for k, v in parse_qs(self.rfile.read(length).decode("utf-8", "replace")).items()}
+        origin = self.headers.get("Origin")
+        same_origin = origin is None or _hostname(urlsplit(origin).netloc) in LOOPBACK
+        token_ok = secrets.compare_digest(form.get("token", ""), self.app.token)
+        if not (self.app.can_open and same_origin and token_ok):
+            self._send(HTTPStatus.FORBIDDEN, "text/plain", b"opening repositories is only allowed from this page\n")
+            return
+        self._redirect(f"/opening?job={self.app.start_open(form.get('target', ''))}")
+
+    def _redirect(self, location: str) -> None:
+        self.send_response(HTTPStatus.SEE_OTHER)
+        self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        for k, v in SECURITY_HEADERS.items():
+            self.send_header(k, v)
+        self.end_headers()
 
     def _host_allowed(self) -> bool:
         # Refuse requests that reach a loopback server under a foreign name (DNS rebinding).
@@ -355,6 +455,48 @@ class App:
             self.meta = db.meta()
         self.loopback = loopback
         self.journal_seen = -1.0  # check on the first request
+        # Opening another repository clones URLs and reads local folders, so it is offered
+        # only on loopback, and every request must carry this page token (no cross-site posts).
+        self.can_open = loopback
+        self.token = secrets.token_urlsafe(18)
+        self.jobs: dict[str, dict] = {}
+        self._lock = threading.Lock()
+
+    # ------------------------------------------------------------ opening another repository
+    def start_open(self, target: str) -> str:
+        """Build (or reuse) the store for ``target`` on a worker thread; returns the job id."""
+        target = sources.normalise(target)[:500]
+        with self._lock:
+            running = next((k for k, j in self.jobs.items() if j["state"] == "working"), None)
+            if running:
+                return running
+            job_id = uuid.uuid4().hex[:12]
+            self.jobs[job_id] = {"target": target, "state": "working", "step": "Starting", "error": ""}
+        threading.Thread(target=self._run_open, args=(job_id, target), daemon=True).start()
+        return job_id
+
+    def _run_open(self, job_id: str, target: str) -> None:
+        job = self.jobs[job_id]
+
+        def say(step: str) -> None:
+            job["step"] = step
+
+        try:
+            if not target:
+                raise ValueError("Type a folder on this computer or a git URL first")
+            src, _ = sources.prepare(target, progress=say)
+            with Store(src.store) as db:
+                meta = db.meta()
+            with self._lock:
+                self.store_path, self.meta, self.journal_seen = src.store, meta, -1.0
+            job["state"] = "done"
+        except (FileNotFoundError, ValueError, RuntimeError, StoreError, relate.Error) as exc:
+            log.warning("could not open %s: %s", target, exc)
+            job["error"] = _friendly(exc, target)
+            job["state"] = "failed"
+
+    def job(self, job_id: str) -> dict | None:
+        return self.jobs.get(job_id)
 
     def _journal_mtime(self) -> float:
         return max(journal.mtime(journal.path_for(self.store_path, k)) for k in ("decisions", "breaks"))
@@ -382,7 +524,7 @@ class App:
 
     def home(self) -> str:
         with self._read() as db:
-            return home_page(db)
+            return home_page(db, open_token=self.token if self.can_open else None)
 
     def radius(self, target: str, depth: str) -> tuple[HTTPStatus, str]:
         try:
@@ -392,7 +534,7 @@ class App:
         target = target.strip()[:300]
         with self._read() as db:
             if not target:
-                return HTTPStatus.OK, home_page(db)
+                return HTTPStatus.OK, home_page(db, open_token=self.token if self.can_open else None)
             try:
                 return HTTPStatus.OK, render(db, impact.resolve(db, target), depth=d, live=True)
             except impact.TargetError as exc:

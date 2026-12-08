@@ -36,6 +36,14 @@ def is_url(target: str) -> bool:
     return bool(_URL.match(target))
 
 
+def normalise(target: str) -> str:
+    """Accept what people paste: ``github.com/owner/project`` gets its https:// back."""
+    target = target.strip()
+    if re.match(r"^(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.org|codeberg\.org)/[^\s]+$", target):
+        return "https://" + target.removeprefix("www.")
+    return target
+
+
 def cache_dir() -> Path:
     base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
     return Path(base) / "blast-radius"
@@ -57,19 +65,23 @@ def _git(*args: str, cwd: str | None = None) -> str:
     return proc.stdout.strip()
 
 
-def locate(target: str, store: str | None = None) -> Source:
+def locate(target: str, store: str | None = None, progress=None) -> Source:
     """Turn a path or URL into a working tree on disk, cloning or updating it if needed."""
+    say = progress or (lambda _msg: None)
+    target = normalise(target)
     if is_url(target):
         # The folder keeps the project's own name, which is what the explorer shows.
         where = cache_dir() / "repos" / hashlib.sha1(target.encode()).hexdigest()[:8] / _name(target)
         if (where / ".git").is_dir():
             log.info("updating %s", target)
+            say(f"Updating the copy of {target}")
             try:
                 _git("pull", "--ff-only", "--quiet", cwd=str(where))
             except RuntimeError as exc:
                 log.warning("could not update the clone, using it as it is: %s", exc)
         else:
             log.info("cloning %s; history is needed, so this takes a moment for large projects", target)
+            say(f"Cloning {target}")
             where.parent.mkdir(parents=True, exist_ok=True)
             _git("clone", "--quiet", "--", target, str(where))
         default_store = cache_dir() / "stores" / f"{_slug(target)}.rl"
@@ -105,13 +117,16 @@ def is_current(src: Source) -> bool:
 
 
 def prepare(
-    target: str, store: str | None = None, rebuild: bool = False, max_commits: int = 2000
+    target: str, store: str | None = None, rebuild: bool = False, max_commits: int = 2000, progress=None
 ) -> tuple[Source, dict]:
     """Make sure there is an up-to-date store for ``target``. Returns it and the build stats
-    (empty when the existing store was already current)."""
+    (empty when the existing store was already current). ``progress`` is called with a short
+    sentence at each step."""
     from .ingest import ingest
 
-    src = locate(target, store)
+    say = progress or (lambda _msg: None)
+    src = locate(target, store, progress=say)
     if not rebuild and is_current(src):
         return src, {}
+    say(f"Reading the code and up to {max_commits:,} commits of history; large projects take a minute")
     return src, ingest(src.repo, src.store, max_commits=max_commits)

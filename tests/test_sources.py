@@ -66,3 +66,9 @@ def test_cli_builds_without_serving(repo, tmp_path, capsys):
     assert "built " in capsys.readouterr().out
     assert main(["--store", store, "open", str(repo), "--no-serve"]) == 0
     assert "up to date" in capsys.readouterr().out
+
+
+def test_pasted_urls_get_their_scheme_back():
+    assert sources.normalise(" github.com/pallets/click ") == "https://github.com/pallets/click"
+    assert sources.normalise("www.github.com/a/b") == "https://github.com/a/b"
+    assert sources.normalise("~/code/app") == "~/code/app"

@@ -97,6 +97,23 @@ def test_http_round_trip(store_path):
         with pytest.raises(urllib.error.HTTPError) as err:
             urllib.request.urlopen(base + "/nowhere", timeout=30)
         assert err.value.code == 404 and b"Back to the front page" in err.value.read()
+        # Opening a repository needs the token from the page, so another site cannot post it.
+        for body, origin in ((b"target=/tmp", None), (b"target=/tmp&token=wrong", "http://localhost")):
+            req = urllib.request.Request(base + "/open", data=body, headers={"Origin": origin} if origin else {})
+            with pytest.raises(urllib.error.HTTPError) as err:
+                urllib.request.urlopen(req, timeout=30)
+            assert err.value.code == 403
+        with urllib.request.urlopen(base + "/", timeout=30) as res:
+            token = re.search(rb'name="token" value="([^"]+)"', res.read()).group(1)
+        req = urllib.request.Request(
+            base + "/open", data=b"target=" + b"/nowhere&token=" + token, headers={"Origin": "http://evil.example"}
+        )
+        with pytest.raises(urllib.error.HTTPError) as err:
+            urllib.request.urlopen(req, timeout=30)
+        assert err.value.code == 403
+        req = urllib.request.Request(base + "/open", data=b"target=/nowhere&token=" + token)
+        with urllib.request.urlopen(req, timeout=30) as res:  # follows the redirect to the progress page
+            assert "/opening?job=" in res.url
     finally:
         proc.terminate()
         proc.wait(10)
@@ -117,3 +134,41 @@ def test_journal_entries_appear_on_reload(scratch_store):
         assert "Lower-case keys on purpose." in app.home()
     finally:
         app.close()
+
+
+def _wait(app, job_id):
+    import time
+
+    for _ in range(200):
+        if app.job(job_id)["state"] != "working":
+            return app.job(job_id)
+        time.sleep(0.05)
+    raise AssertionError("opening took too long")
+
+
+def test_open_another_repository_from_the_page(store_path, repo, tmp_path):
+    import shutil
+
+    copy = tmp_path / "other"
+    shutil.copytree(repo, copy)
+    app = App(store_path)
+    assert 'action="/open"' in app.home() and app.token in app.home()
+    job = _wait(app, app.start_open(str(copy)))
+    assert job["state"] == "done", job
+    assert app.meta["name"] == "other" and app.store_path == str(copy / "blast-radius.rl")
+    assert "other" in app.home()
+
+
+def test_open_explains_what_went_wrong(store_path, tmp_path):
+    app = App(store_path)
+    before = app.meta["name"]
+    job = _wait(app, app.start_open(str(tmp_path / "missing")))
+    assert job["state"] == "failed" and job["error"].startswith("There is no folder at")
+    job = _wait(app, app.start_open(str(tmp_path)))
+    assert job["state"] == "failed" and "not inside a git repository" in job["error"]
+    assert app.meta["name"] == before  # still showing what it showed before
+
+
+def test_open_is_not_offered_off_loopback(store_path):
+    app = App(store_path, loopback=False)
+    assert 'action="/open"' not in app.home()

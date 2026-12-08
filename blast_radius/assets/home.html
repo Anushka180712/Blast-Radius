@@ -90,6 +90,17 @@
   .empty { color: var(--muted); font-size: 12.5px; }
   footer { margin-top: 40px; color: var(--muted); font-size: 12px; }
   footer p { margin: 0; }
+  .open { margin-top: 22px; max-width: 560px; padding: 14px 16px 12px; border-radius: 12px; background: rgba(255, 255, 255, .14);
+          border: 1px solid rgba(255, 255, 255, .28); }
+  .open label { display: block; font-weight: 600; font-size: 13.5px; margin-bottom: 8px; }
+  .open-row { display: flex; gap: 8px; }
+  .open input[type=text] { flex: 1; min-width: 0; height: 38px; padding: 0 12px; border: 0; border-radius: 8px; background: #fff;
+          color: var(--ink); font: 13px var(--mono); }
+  .open input[type=text]:focus { outline: 2px solid #ffe0a6; outline-offset: 1px; }
+  .open button { height: 38px; padding: 0 18px; border: 0; border-radius: 8px; background: var(--ink); color: #fff;
+          font-weight: 600; cursor: pointer; }
+  .open button:hover { background: #000; }
+  .lede .open-hint { margin: 8px 0 0; font-size: 12.5px; color: rgba(255, 255, 255, .85); }
   .lede .own { margin-top: 18px; font-size: 13px; color: rgba(255, 255, 255, .85); }
   .lede .own code { white-space: nowrap; }
 
