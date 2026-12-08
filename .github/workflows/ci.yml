@@ -25,8 +25,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # Every supported Python on Linux, and one on macOS: hosted macOS runners are scarce,
+        # and jobs that wait too long for one are cancelled, which fails the whole run.
+        os: [ubuntu-latest]
         python: ["3.10", "3.12", "3.13"]
+        include:
+          - os: macos-latest
+            python: "3.12"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
