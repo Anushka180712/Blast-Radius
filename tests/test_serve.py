@@ -172,3 +172,22 @@ def test_open_explains_what_went_wrong(store_path, tmp_path):
 def test_open_is_not_offered_off_loopback(store_path):
     app = App(store_path, loopback=False)
     assert 'action="/open"' not in app.home()
+
+
+def test_a_busy_port_falls_back_to_the_next(capsys):
+    import socket
+    from http.server import BaseHTTPRequestHandler
+
+    from blast_radius.serve import _bind
+
+    busy = socket.socket()
+    busy.bind(("127.0.0.1", 0))
+    busy.listen()
+    port = busy.getsockname()[1]
+    try:
+        httpd = _bind("127.0.0.1", port, BaseHTTPRequestHandler)
+        assert httpd.server_address[1] != port
+        httpd.server_close()
+        assert f"Port {port} is in use" in capsys.readouterr().out
+    finally:
+        busy.close()

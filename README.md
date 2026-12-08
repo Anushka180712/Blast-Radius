@@ -47,7 +47,9 @@ Your browser opens on <http://localhost:8765>. Search any function, read its rep
 through the graph from one caller to the next.
 
 > `blast` lives in the virtual environment. In a new terminal, run `source .venv/bin/activate`
-> first; "command not found: blast" means it is not active.
+> first; "command not found: blast" means it is not active. If port 8765 is taken (say, by an
+> explorer still running in another terminal), the next free port is used and printed; stop the
+> old one with Ctrl+C, or choose a port with `--port`.
 
 The same answers at the terminal:
 

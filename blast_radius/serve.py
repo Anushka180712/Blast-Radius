@@ -548,11 +548,33 @@ class App:
         """Nothing is held open between requests."""
 
 
+def _bind(host: str, port: int, handler) -> HTTPServer:
+    """Bind to ``port``; if another explorer (or anything else) already has it, take the next
+    free one rather than failing, and say so."""
+    import errno
+
+    for candidate in [port] + ([port + i for i in range(1, 20)] if port else []):
+        try:
+            httpd = HTTPServer((host, candidate), handler)
+        except OSError as exc:
+            if exc.errno != errno.EADDRINUSE:
+                raise
+            continue
+        if candidate != port:
+            print(
+                f"Port {port} is in use (is another blast serve or blast open still running?); "
+                f"using {candidate} instead.",
+                flush=True,
+            )
+        return httpd
+    raise OSError(errno.EADDRINUSE, f"ports {port} to {port + 19} are all in use; pass --port to pick another")
+
+
 def serve(store_path: str, host: str = "127.0.0.1", port: int = 8765, open_browser: bool = False) -> None:
     # Requests are answered one at a time on this thread; each opens the store and closes it.
     app = App(store_path, loopback=host in LOOPBACK)
     handler = type("Handler", (_Handler,), {"app": app})
-    httpd = HTTPServer((host, port), handler)
+    httpd = _bind(host, port, handler)
     shown = "localhost" if host in ("127.0.0.1", "::1") else host
     url = f"http://{shown}:{httpd.server_address[1]}/"
     print(f"Serving {app.meta['name']} from {store_path} at {url}", flush=True)
