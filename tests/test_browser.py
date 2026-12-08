@@ -142,7 +142,8 @@ def test_open_another_project_reads_it_and_shows_it(browser, repo, store_path, t
     try:
         page = ctx.new_page()
         page.goto(base + "/")
-        page.fill("#open-target", str(copy))
+        # Typed key by key, as a person would: the slashes must stay in this box.
+        page.locator("#open-target").press_sequentially(str(copy))
         page.click("form.open button[type=submit]")
         page.wait_for_url(re.compile(r"/opening\?job="))
         # The progress page reloads itself and lands on the new project when it is ready.

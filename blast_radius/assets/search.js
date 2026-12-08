@@ -51,7 +51,9 @@
     });
     input.addEventListener("blur", close);
     document.addEventListener("keydown", (ev) => {
-      if (ev.key === "/" && document.activeElement !== input && !ev.metaKey && !ev.ctrlKey) {
+      // "/" jumps to search, unless someone is typing somewhere else (a path has slashes).
+      const typing = ev.target.closest && ev.target.closest("input, textarea, select, [contenteditable]");
+      if (ev.key === "/" && !typing && !ev.metaKey && !ev.ctrlKey) {
         ev.preventDefault();
         input.focus();
         input.select();
