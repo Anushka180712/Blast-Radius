@@ -131,6 +131,13 @@
   .edge.r1 { stroke: #e7c27f; } .edge.r2 { stroke: #a9c59e; } .edge.r3 { stroke: #cfa6c6; }
   .edge.test { stroke: var(--test); stroke-opacity: .35; stroke-width: 1; }
   .node { cursor: pointer; outline: none; }
+  /* The graph grows outwards from the change, ring by ring, once when the page opens. */
+  .node > :not(.heat), .edge { animation: grow .42s cubic-bezier(.2, .7, .3, 1) both; animation-delay: calc(var(--ring, 0) * 70ms); }
+  .node > :not(.heat) { transform-box: fill-box; transform-origin: center; }
+  .edge { animation-name: fade; }
+  @keyframes grow { from { opacity: 0; transform: scale(.4); } }
+  @keyframes fade { from { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .node > :not(.heat), .edge { animation: none; } }
   .node circle { stroke: var(--surface); stroke-width: 2; }
   .node.target circle { fill: var(--accent); }
   .node.target circle.halo { fill: var(--accent); opacity: .16; stroke: none; }
@@ -424,7 +431,7 @@
   nodes.forEach((n) => {
     if (n.kind !== "dependent") return;
     const p = n.parent && byId.has(n.parent) ? byId.get(n.parent) : targets[0];
-    if (p) edges.push({ a: n.id, b: p.id, el: make("path", { class: `edge r${Math.min(n.ring, 3)}`, d: curve(n, p) }, edgeLayer) });
+    if (p) edges.push({ a: n.id, b: p.id, el: make("path", { class: `edge r${Math.min(n.ring, 3)}`, d: curve(n, p), style: `--ring:${n.ring}` }, edgeLayer) });
   });
   testEdges.forEach((e) => {
     edges.push({ a: e.source, b: e.target, el: make("path", { class: "edge test", d: curve(byId.get(e.source), byId.get(e.target)) }, edgeLayer) });
@@ -436,7 +443,7 @@
   [...nodes, ...graph.tests].forEach((n) => {
     const untested = n.kind === "dependent" && !n.tests;
     const band = n.kind === "dependent" ? ` r${Math.min(n.ring, 3)}` : "";
-    const g = make("g", { class: `node ${n.kind}${band}${untested ? " untested" : ""}`, transform: `translate(${n.x},${n.y})`, tabindex: 0 }, scene);
+    const g = make("g", { class: `node ${n.kind}${band}${untested ? " untested" : ""}`, transform: `translate(${n.x},${n.y})`, tabindex: 0, style: `--ring:${n.kind === "test" ? maxRing + 1 : n.ring || 0}` }, scene);
     if (n.kind === "test") make("rect", { x: -4, y: -4, width: 8, height: 8, rx: 2 }, g);
     else {
       if (n.kind === "target" && targets.length === 1) make("circle", { class: "halo", r: 18 }, g);
@@ -528,7 +535,7 @@
     document.querySelectorAll(".seg button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
     canvas.classList.toggle("tests-off", b.dataset.mode !== "tests");
     setHistory(b.dataset.mode === "history");
-    fit();
+    fit(true);
   }));
 
   // ---------------------------------------------------------------- history replay
@@ -614,14 +621,26 @@
     svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.h}`);
     svg.style.setProperty("--k", scale().toFixed(3)); // keeps labels the same size on screen
   };
-  function fit() {
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let tween = 0;
+  function fit(animate) {
     const withTests = !canvas.classList.contains("tests-off") && graph.tests.length;
     const e = (withTests ? testRadius : centreRadius + Math.max(1, maxRing) * STEP) + 120;
-    view = { x: -e, y: -e, w: 2 * e, h: 2 * e };
-    apply();
+    const to = { x: -e, y: -e, w: 2 * e, h: 2 * e };
+    cancelAnimationFrame(tween);
+    if (animate !== true || still || !view) { view = to; apply(); return; }
+    // Glide to the new framing instead of jumping, so the eye can follow what moved.
+    const from = { ...view }, t0 = performance.now(), ms = 260;
+    const step = (now) => {
+      const t = Math.min(1, (now - t0) / ms), q = 1 - Math.pow(1 - t, 3);
+      view = { x: from.x + (to.x - from.x) * q, y: from.y + (to.y - from.y) * q, w: from.w + (to.w - from.w) * q, h: from.h + (to.h - from.h) * q };
+      apply();
+      if (t < 1) tween = requestAnimationFrame(step);
+    };
+    tween = requestAnimationFrame(step);
   }
   fit();
-  $("#reset").addEventListener("click", fit);
+  $("#reset").addEventListener("click", () => fit(true));
   svg.addEventListener("wheel", (ev) => {
     ev.preventDefault();
     const b = svg.getBoundingClientRect(), s = scale();

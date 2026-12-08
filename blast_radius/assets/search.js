@@ -21,7 +21,7 @@
         li.innerHTML = '<span class="id"></span><span class="at"></span>';
         li.firstChild.textContent = r.id.slice(r.id.indexOf(":") + 1);
         li.lastChild.textContent = `${r.path}:${r.lineno}`;
-        li.addEventListener("mousedown", (ev) => { ev.preventDefault(); input.value = r.id; form.submit(); });
+        li.addEventListener("mousedown", (ev) => { ev.preventDefault(); input.value = r.id; busy(); form.submit(); });
         li.addEventListener("mouseenter", () => pick(i));
         return li;
       }));
@@ -58,4 +58,20 @@
       }
     });
   });
+
+  // Pages are drawn on the server, and on a very large project that can take a moment.
+  // Say so at once: a bar runs along the top and the page fades a little until the next
+  // one arrives. Coming back with the browser's Back button clears it.
+  const root = document.documentElement;
+  const busy = () => root.classList.add("loading");
+  document.addEventListener("click", (ev) => {
+    const a = ev.target.closest && ev.target.closest("a[href]");
+    if (!a || ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+    if (a.target && a.target !== "_self") return;
+    const url = new URL(a.href, location.href);
+    if (url.origin !== location.origin || (url.pathname === location.pathname && url.search === location.search)) return;
+    busy();
+  });
+  document.addEventListener("submit", (ev) => { if (!ev.defaultPrevented) busy(); });
+  window.addEventListener("pageshow", () => root.classList.remove("loading"));
 })();
