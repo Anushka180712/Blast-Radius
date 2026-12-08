@@ -173,3 +173,19 @@ def test_escalation_starts_with_codeowners(db):
     core = impact.analyse(db, impact.resolve(db, "normalize"))["escalation"]["items"]
     assert core[0]["who"] == "@shop/core"
     assert any(s["kind"] in ("expert", "former") for s in core)
+
+
+def test_a_build_committed_in_small_pieces_is_the_same(repo, store_path, tmp_path, monkeypatch):
+    # Very large repositories are written in several commits; the result must not change.
+    from blast_radius import ingest as ingest_mod
+
+    monkeypatch.setattr(ingest_mod, "BUILD_COMMIT_ROWS", 3)
+    stats = ingest_mod.ingest(str(repo), str(tmp_path / "pieces.rl"))
+    with Store(store_path) as whole, Store(str(tmp_path / "pieces.rl")) as pieces:
+        for q in (
+            "MATCH (f:Function) RETURN f.id AS id, f.fan_in AS a, f.test_count AS b, f.churn AS c ORDER BY id",
+            "MATCH (t)-[e:EXERCISES]->(f) RETURN t.id AS t, f.id AS f, e.depth AS d ORDER BY t, f",
+            "MATCH (p)-[k:KNOWS]->(f) RETURN p.id AS p, f.id AS f, k.commits AS n ORDER BY p, f",
+        ):
+            assert whole.rows(q) == pieces.rows(q)
+    assert stats["Function"] > 0

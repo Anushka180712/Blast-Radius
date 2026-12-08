@@ -34,6 +34,8 @@ EDGE_WEIGHT = {
 MAX_FILES_PER_COMMIT_FOR_COUPLING = 25
 MIN_CO_CHANGES = 3
 TEST_REACH_DEPTH = 4
+# Rows written per commit while building. Small projects fit in one; very large ones need several.
+BUILD_COMMIT_ROWS = 100_000
 
 
 def person_id(email: str, name: str) -> str:
@@ -144,11 +146,11 @@ def _write_owners(db: Store, repo: str, modules) -> None:
 def _build(path, repo, modules, classes, funcs, calls, instantiates, resolver, commits, head) -> dict:
     with Store(path, read_only=False) as db:
         db.create_schema()
-        with db.transaction():
+        with db.transaction(commit_every=BUILD_COMMIT_ROWS):
             _write_code(db, modules, classes, funcs, calls, instantiates, resolver)
             _write_history(db, commits, modules, funcs, classes, head.get("url", ""))
             _write_owners(db, repo, modules)
-        with db.transaction():
+        with db.transaction(commit_every=BUILD_COMMIT_ROWS):
             _derive(db, modules, funcs, calls)
             db.run(
                 "CREATE (r:Repo {name: $name, url: $url, head: $head, head_ts: $head_ts, "

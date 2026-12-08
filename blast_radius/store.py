@@ -87,11 +87,23 @@ class Store:
         for chunk in _chunks(rows, size):
             self.run(query, {"rows": chunk})
             total += len(chunk)
+            self._pending += len(chunk)
+            if self._commit_every and self._pending >= self._commit_every:
+                self.conn.commit()
+                self._pending = 0
         return total
 
+    _pending = 0
+    _commit_every = 0
+
     @contextmanager
-    def transaction(self) -> Iterator[None]:
+    def transaction(self, commit_every: int = 0) -> Iterator[None]:
+        """One transaction, or with ``commit_every`` a run of them that commit after that many
+        batched rows. Relate caps one commit at 256 MB, which a build of a very large repository
+        passes; a build writes to a scratch file that is only moved into place once it is
+        complete, so committing as it goes gives nothing away."""
         self.conn.autocommit = False
+        self._commit_every, self._pending = commit_every, 0
         try:
             yield
             self.conn.commit()
@@ -100,6 +112,7 @@ class Store:
             raise
         finally:
             self.conn.autocommit = True
+            self._commit_every, self._pending = 0, 0
 
     def create_schema(self) -> None:
         for stmt in SCHEMA:
