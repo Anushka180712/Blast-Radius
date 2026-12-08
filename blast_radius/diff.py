@@ -7,7 +7,7 @@ import re
 import subprocess
 
 from .impact import Target, TargetError
-from .pyparse import function_ranges
+from .languages import GIT_PATHSPECS, ranges_for
 from .store import Store
 
 _HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
@@ -15,13 +15,13 @@ _SAFE_REV = re.compile(r"^[\w./~^@{}-]{1,100}$")
 
 
 def changed_lines(repo: str, rev: str | None = None) -> dict[str, list[tuple[int, int]]]:
-    """New-side line ranges per changed ``.py`` file. ``rev`` compares the work tree to a commit."""
+    """New-side line ranges per changed source file. ``rev`` compares the work tree to a commit."""
     if rev is not None and (not _SAFE_REV.match(rev) or rev.startswith("-")):
         raise ValueError(f"refusing unusual revision {rev!r}")
     args = ["git", "-C", repo, "diff", "-U0", "--no-color", "--no-ext-diff"]
     if rev:
         args.append(rev)
-    args += ["--", "*.py"]
+    args += ["--", *GIT_PATHSPECS]
     proc = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if proc.returncode != 0:
         raise RuntimeError(proc.stderr.strip() or "git diff failed")
@@ -49,7 +49,7 @@ def resolve_diff(db: Store, repo: str, rev: str | None = None) -> Target:
         if not os.path.isfile(full):
             continue  # deleted file: nothing at HEAD to map onto
         with open(full, encoding="utf-8", errors="replace") as fh:
-            spans = function_ranges(fh.read())
+            spans = ranges_for(path, fh.read())
         quals = {q for (s, e, q) in spans for (lo, hi) in ranges if s <= hi and e >= lo}
         # A class is only reported when no method inside it changed.
         quals = {q for q in quals if "." in q or not any(o.startswith(q + ".") for o in quals)}

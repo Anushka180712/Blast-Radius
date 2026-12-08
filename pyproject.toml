@@ -10,7 +10,13 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
-dependencies = ["relate-db>=1.5,<2"]
+dependencies = [
+  "relate-db>=1.5,<2",
+  # JavaScript and TypeScript parsing; prebuilt wheels, no compiler needed.
+  "tree-sitter>=0.23,<1",
+  "tree-sitter-javascript>=0.23,<1",
+  "tree-sitter-typescript>=0.23,<1",
+]
 keywords = ["relate", "graph", "code-analysis", "change-impact", "mcp"]
 classifiers = [
   "Programming Language :: Python :: 3",

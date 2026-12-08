@@ -31,7 +31,7 @@ TOOLS: list[dict[str, Any]] = [
         "description": (
             "Before changing a function, class or file, report what depends on it, which tests to run, "
             "which dependents no test reaches, which files historically change with it, and who knows "
-            "the code. Target forms: 'pkg.mod:Class.method', 'Class.method', 'name', 'path.py', 'path.py:LINE'."
+            "the code. Target forms: 'pkg.mod:Class.method', 'Class.method', 'name', 'src/file.ts', 'src/file.py:LINE'."
         ),
         "inputSchema": {
             "type": "object",

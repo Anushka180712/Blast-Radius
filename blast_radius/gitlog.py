@@ -14,7 +14,7 @@ import subprocess
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit, urlunsplit
 
-from .pyparse import function_ranges
+from .languages import GIT_PATHSPECS, ranges_for
 
 ISSUE_RE = re.compile(r"(?:(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?|see)\s+)?(?<![\w/])#(\d{1,6})\b", re.I)
 HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
@@ -60,7 +60,7 @@ class _BlobReader:
         size = int(header[2])
         data = self.p.stdout.read(size)
         self.p.stdout.read(1)
-        r = function_ranges(data.decode("utf-8", "replace"))
+        r = ranges_for(path, data.decode("utf-8", "replace"))
         self.cache[key] = r
         return r
 
@@ -126,9 +126,18 @@ def mine(repo: str, max_commits: int = 2000) -> list[Commit]:
         commits[sha] = c
         order.append(sha)
 
-    # 2) -U0 patches for python files, mapped to function ranges of the post-commit blob
+    # 2) -U0 patches for source files, mapped to function ranges of the post-commit blob
     out = _git(
-        repo, "log", "--no-merges", f"-n{max_commits}", "-p", "-U0", "--no-color", f"--format={fmt}", "--", "*.py"
+        repo,
+        "log",
+        "--no-merges",
+        f"-n{max_commits}",
+        "-p",
+        "-U0",
+        "--no-color",
+        f"--format={fmt}",
+        "--",
+        *GIT_PATHSPECS,
     )
     reader = _BlobReader(repo)
     try:

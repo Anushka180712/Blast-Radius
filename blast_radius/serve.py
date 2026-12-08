@@ -214,7 +214,7 @@ def _open_form(token: str) -> str:
         'placeholder="github.com/owner/project  or  ~/code/my-app">'
         '<button type="submit">Open</button></div>'
         '<p class="open-hint">A GitHub or any git URL is cloned; a folder on this computer is read where it is. '
-        "Any repository with Python code works.</p></form>"
+        "Python, JavaScript and TypeScript are read.</p></form>"
     )
 
 

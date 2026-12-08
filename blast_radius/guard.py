@@ -18,6 +18,7 @@ import sys
 from dataclasses import dataclass
 
 from . import impact
+from .languages import is_source
 from .store import Store
 
 BLOCK = 2
@@ -63,7 +64,7 @@ def brief(
     """Returns (exit status, text). An empty text means there is nothing worth saying."""
     full = os.path.abspath(edit.path)
     root = os.path.abspath(repo)
-    if not full.endswith(".py") or os.path.commonpath([full, root]) != root:
+    if not is_source(full) or os.path.commonpath([full, root]) != root:
         return 0, ""
     rel = os.path.relpath(full, root).replace(os.sep, "/")
     query = f"{rel}:{edit.line}" if edit.line else rel

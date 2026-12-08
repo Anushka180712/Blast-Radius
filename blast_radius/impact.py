@@ -27,7 +27,9 @@ DEPTH_DECAY = 0.6
 OWNERSHIP_HALF_LIFE_DAYS = 540
 MAX_DEPTH = 6
 
-_PATH_LINE = re.compile(r"^(?P<path>[^:]+\.py):(?P<line>\d+)$")
+_SOURCE = r"\.(?:py|[cm]?[jt]sx?)"
+_PATH_LINE = re.compile(rf"^(?P<path>[^:]+{_SOURCE}):(?P<line>\d+)$")
+_PATH = re.compile(rf"^[^:]+{_SOURCE}$")
 
 
 class TargetError(LookupError):
@@ -87,7 +89,7 @@ def resolve(db: Store, query: str) -> Target:
     if not query:
         raise TargetError("empty_target", "no target given")
 
-    if ":" in query and not query.endswith(".py") and not _PATH_LINE.match(query):
+    if ":" in query and not _PATH.match(query) and not _PATH_LINE.match(query):
         hit = db.one(
             "MATCH (n) WHERE (n:Function OR n:Class) AND n.id = $id RETURN n.id AS id, labels(n) AS labels",
             {"id": query},
@@ -107,7 +109,7 @@ def resolve(db: Store, query: str) -> Target:
             return Target([hit["id"]], hit["id"], "function")
         raise TargetError("no_function_at_line", f"no function covers {path}:{line}")
 
-    if query.endswith(".py"):
+    if _PATH.match(query):
         path = _normalise_path(db, query)
         ids = [r["id"] for r in db.rows("MATCH (f:Function {path: $path}) RETURN f.id AS id", {"path": path})]
         if ids:
@@ -209,7 +211,7 @@ def analyse(db: Store, target: Target, depth: int = 3, limit: int = 15) -> dict[
         "repo": {"name": meta["name"], "head": meta["head"][:12]},
         "risk": risk,
         "dependents": _bounded(dependents, limit),
-        "tests": {**_bounded(tests, limit), "command": _pytest_command(tests)},
+        "tests": {**_bounded(tests, limit), "command": _test_command(tests, meta.get("js_test") or "")},
         "blind_spots": {
             **_bounded(blind + untested_changed, limit),
             "note": "code in the blast radius that no test reaches through the call graph",
@@ -330,6 +332,24 @@ def _reachable_tests(db: Store, fn_seeds: list[str]) -> list[dict]:
         "depth, covers ORDER BY depth, covers DESC, id",
         {"ids": fn_seeds},
     )
+
+
+def _test_command(tests: list[dict], js_runner: str = "") -> str | None:
+    """The narrowest command that runs these tests: pytest for Python, the project's own runner
+    (from package.json) for JavaScript and TypeScript; both, joined, for a mixed project."""
+    py = [t for t in tests if t["path"].endswith(".py")]
+    js = [t for t in tests if not t["path"].endswith(".py")]
+    parts = [c for c in (_pytest_command(py), _js_command(js, js_runner)) if c]
+    return " && ".join(parts) or None
+
+
+def _js_command(tests: list[dict], runner: str, max_files: int = 12) -> str | None:
+    if not tests:
+        return None
+    learned = [t for t in tests if t.get("broke_before")]
+    direct = [t for t in tests if t["depth"] == 1 and not t.get("broke_before")] or tests
+    files = list(dict.fromkeys(t["path"] for t in learned + direct))[:max_files]
+    return f"{runner or 'npx jest'} {' '.join(files)}"
 
 
 def _pytest_command(tests: list[dict], max_ids: int = 12) -> str | None:

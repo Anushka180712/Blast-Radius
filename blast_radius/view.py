@@ -123,7 +123,7 @@ def header(live: bool, query: str = "", depth: int = 3, site: dict | None = None
         f'<header class="top"><a class="mark" href="/">{MARK_SVG} Blast Radius</a>'
         '<form class="search" action="/radius" method="get" role="search" autocomplete="off">'
         f'<input type="search" name="target" value="{html.escape(query)}" '
-        'placeholder="Search a function, or path.py:line" '
+        'placeholder="Search a function, or file:line" '
         'aria-label="What are you changing?" aria-autocomplete="list" aria-expanded="false" spellcheck="false">'
         f'<select name="depth" aria-label="How far to follow callers">{options}</select>'
         '<button type="submit">Show</button><ul class="hints" role="listbox" hidden></ul></form>'

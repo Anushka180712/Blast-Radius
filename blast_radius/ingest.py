@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import shutil
@@ -11,7 +12,7 @@ from collections import Counter
 from collections.abc import Iterable
 from itertools import combinations
 
-from . import breaks, decisions, gitlog, journal, owners
+from . import breaks, decisions, gitlog, journal, jsparse, owners
 from .embed import DIM, embed, function_text
 from .pyparse import Resolver, parse_tree
 from .store import SCHEMA_VERSION, Store
@@ -49,10 +50,14 @@ def ingest(repo: str, store_path: str, max_commits: int = 2000) -> dict:
     started = time.monotonic()
 
     modules, classes, funcs = parse_tree(repo)
+    js_files = jsparse.parse_tree(repo, modules, classes, funcs)
+    if js_files:
+        log.info("read %d JavaScript and TypeScript files", js_files)
     if not funcs:
+        hint = "" if jsparse.available() else " (JavaScript and TypeScript need: pip install tree-sitter-javascript)"
         raise ValueError(
-            f"found no Python functions in {repo}. Blast Radius builds its call graph from Python source, "
-            "so it needs a repository with Python code in it; other languages are not read yet"
+            f"found no functions in {repo}. Blast Radius reads Python, JavaScript and TypeScript; "
+            f"other languages are not read yet{hint}"
         )
     log.info("parsed %d modules, %d classes, %d functions", len(modules), len(classes), len(funcs))
 
@@ -144,10 +149,10 @@ def _build(path, repo, modules, classes, funcs, calls, instantiates, resolver, c
             _write_history(db, commits, modules, funcs, classes, head.get("url", ""))
             _write_owners(db, repo, modules)
         with db.transaction():
-            _derive(db)
+            _derive(db, modules, funcs, calls)
             db.run(
                 "CREATE (r:Repo {name: $name, url: $url, head: $head, head_ts: $head_ts, "
-                "ingested_at: $now, commits_read: $n, schema_version: $v, embedding_dim: $dim})",
+                "ingested_at: $now, commits_read: $n, schema_version: $v, embedding_dim: $dim, js_test: $js})",
                 {
                     "name": os.path.basename(repo),
                     "url": head.get("url", ""),
@@ -157,9 +162,26 @@ def _build(path, repo, modules, classes, funcs, calls, instantiates, resolver, c
                     "n": len(commits),
                     "v": SCHEMA_VERSION,
                     "dim": DIM,
+                    "js": js_test_command(repo),
                 },
             )
         return _stats(db)
+
+
+def js_test_command(repo: str) -> str:
+    """How this project runs its JavaScript tests, from package.json; empty when unknown."""
+    try:
+        with open(os.path.join(repo, "package.json"), encoding="utf-8") as fh:
+            pkg = json.load(fh)
+    except (OSError, ValueError):
+        return ""
+    deps = {**pkg.get("dependencies", {}), **pkg.get("devDependencies", {})} if isinstance(pkg, dict) else {}
+    script = str((pkg.get("scripts") or {}).get("test", "")) if isinstance(pkg, dict) else ""
+    tools = (("vitest", "npx vitest run"), ("jest", "npx jest"), ("mocha", "npx mocha"), ("ava", "npx ava"))
+    for tool, command in tools:
+        if tool in deps or tool in script:
+            return command
+    return "npm test --" if script else ""
 
 
 def _remove(path: str) -> None:
@@ -362,15 +384,48 @@ def _issue_base(url: str) -> str:
     return ""
 
 
-def _derive(db: Store) -> None:
-    """Materialise edges that every query needs, so reads stay one or two hops."""
-    # Which tests exercise a function, and how directly. The chain may pass through
-    # test helpers; only the shortest chain is kept.
-    db.run(
-        f"MATCH p = (t:Function {{is_test: true}})-[:CALLS*1..{TEST_REACH_DEPTH}]->(f:Function {{in_tests: false}}) "
-        "WITH t, f, min(length(p)) AS depth "
-        "CREATE (t)-[:EXERCISES {depth: depth}]->(f)"
+def _exercises(modules, funcs, calls) -> list[dict]:
+    """Which tests exercise a function, and how directly.
+
+    The chain may pass through test helpers; only the shortest one is kept. A
+    breadth-first walk per test is done here rather than as a variable-length
+    match, which on a suite the size of Django's would enumerate every path.
+    """
+    out: dict[str, list[str]] = {}
+    for a, b in calls:
+        out.setdefault(a, []).append(b)
+    in_tests = {f.id: modules[f.module].is_test for f in funcs.values()}
+    rows = []
+    for t in sorted(f.id for f in funcs.values() if f.is_test):
+        seen = {t}
+        frontier = [t]
+        for depth in range(1, TEST_REACH_DEPTH + 1):
+            nxt = []
+            for a in frontier:
+                for b in out.get(a, ()):
+                    if b in seen:
+                        continue
+                    seen.add(b)
+                    nxt.append(b)
+                    if not in_tests.get(b, True):
+                        rows.append({"t": t, "f": b, "depth": depth})
+            frontier = nxt
+            if not frontier:
+                break
+    return rows
+
+
+def _derive(db: Store, modules, funcs, calls) -> None:
+    """Materialise edges and counts that every query needs, so reads stay one or two hops."""
+    step = time.monotonic()
+    exercises = _exercises(modules, funcs, calls)
+    db.run_batched(
+        "UNWIND $rows AS row MATCH (t:Function {id: row.t}), (f:Function {id: row.f}) "
+        "CREATE (t)-[:EXERCISES {depth: row.depth}]->(f)",
+        exercises,
     )
+    log.debug("linked %d tests to the code they reach (%.1fs)", len(exercises), time.monotonic() - step)
+    step = time.monotonic()
     # Expertise: how often each person changed a function, and when they last did.
     db.run(
         "MATCH (p:Person)-[:AUTHORED]->(c:Commit)-[m:MODIFIED]->(f:Function) "
@@ -382,14 +437,26 @@ def _derive(db: Store) -> None:
         "WITH f, count(c) AS churn, sum(CASE WHEN c.is_fix THEN 1 ELSE 0 END) AS fixes "
         "SET f.churn = churn, f.fix_commits = fixes"
     )
-    db.run(
-        "MATCH (f:Function) OPTIONAL MATCH (caller:Function {in_tests: false})-[:CALLS]->(f) "
-        "WITH f, count(DISTINCT caller) AS fan_in SET f.fan_in = fan_in"
+    log.debug("counted expertise and churn (%.1fs)", time.monotonic() - step)
+    step = time.monotonic()
+    # Callers outside the tests, and tests that reach each function. Counted here
+    # from the edges already in memory instead of re-reading them from the store.
+    in_tests = {f.id: modules[f.module].is_test for f in funcs.values()}
+    callers: dict[str, set[str]] = {f: set() for f in funcs}
+    for a, b in calls:
+        if not in_tests.get(a, True) and b in callers:
+            callers[b].add(a)
+    tests: dict[str, int] = {}
+    for row in exercises:
+        tests[row["f"]] = tests.get(row["f"], 0) + 1
+    db.run_batched(
+        "UNWIND $rows AS row MATCH (f:Function {id: row.id}) SET f.fan_in = row.fan_in, f.test_count = row.tests",
+        (
+            {"id": fid, "fan_in": len(callers[fid]), "tests": None if in_tests[fid] else tests.get(fid, 0)}
+            for fid in funcs
+        ),
     )
-    db.run(
-        "MATCH (f:Function {in_tests: false}) OPTIONAL MATCH (t:Function)-[:EXERCISES]->(f) "
-        "WITH f, count(t) AS tests SET f.test_count = tests"
-    )
+    log.debug("counted callers and tests (%.1fs)", time.monotonic() - step)
 
 
 def _stats(db: Store) -> dict:

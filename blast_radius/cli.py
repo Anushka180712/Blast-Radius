@@ -380,7 +380,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_ingest)
 
     sp = sub.add_parser("impact", help="report the blast radius of a function, class or file")
-    sp.add_argument("target", help="pkg.mod:Class.method, Class.method, name, path.py or path.py:LINE")
+    sp.add_argument("target", help="pkg.mod:Class.method, Class.method, name, a file path or FILE:LINE")
     sp.add_argument("--depth", type=int, default=3, help="how many calls away to follow (1-6, default: 3)")
     sp.add_argument("--limit", type=int, default=15, help="rows per section (default: 15)")
     sp.add_argument("--max-risk", type=_risk_limit, metavar="N", help="exit with status 3 if the risk is above N")

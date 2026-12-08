@@ -84,6 +84,46 @@ COMMON_METHOD_NAMES = {
     "clear",
     "setdefault",
 }
+COMMON_JS_METHOD_NAMES = {
+    # The same idea for JavaScript and TypeScript callers.
+    "push",
+    "map",
+    "filter",
+    "forEach",
+    "reduce",
+    "then",
+    "catch",
+    "finally",
+    "toString",
+    "log",
+    "warn",
+    "error",
+    "slice",
+    "splice",
+    "includes",
+    "indexOf",
+    "some",
+    "every",
+    "concat",
+    "assign",
+    "stringify",
+    "parse",
+    "emit",
+    "on",
+    "off",
+    "once",
+    "resolve",
+    "reject",
+    "bind",
+    "call",
+    "apply",
+    "has",
+    "delete",
+    "next",
+    "send",
+    "render",
+    "toJSON",
+}
 
 
 @dataclass
@@ -522,6 +562,8 @@ class Resolver:
         name = parts[-1]
         if name.startswith("__") or name in COMMON_METHOD_NAMES:
             return []
+        if not f.path.endswith(".py") and name in COMMON_JS_METHOD_NAMES:
+            return []
         cands = self.by_method_name.get(name, [])
         if 0 < len(cands) <= 3:
             return [(c, "name") for c in cands]
@@ -537,6 +579,8 @@ class Resolver:
     def _callable(self, r: str | None, how: str) -> list[tuple[str, str]]:
         if r is None:
             return []
+        if r in self.modules and "default" in self.modules[r].defs:
+            r = self.modules[r].defs["default"]  # a CommonJS module called as a function
         if r in self.funcs:
             return [(r, how)]
         if r in self.classes:
