@@ -167,12 +167,13 @@ class _File:
         for h in node.named_children:
             if h.type == "class_heritage":
                 for c in h.named_children:
-                    target = c.child_by_field_name("value") if c.type == "extends_clause" else c
-                    if c.type == "implements_clause":
-                        continue
-                    d = _dotted(target)
-                    if d and not d.startswith("?"):
-                        bases.append(d)
+                    # An implemented interface counts as a base, so a call through the
+                    # interface reaches the classes that implement it.
+                    targets = [c.child_by_field_name("value")] if c.type == "extends_clause" else c.named_children
+                    for target in targets:
+                        d = _dotted(_strip_generic(target))
+                        if d and not d.startswith("?"):
+                            bases.append(d)
         k = Klass(
             id=cid,
             name=name,
@@ -197,7 +198,40 @@ class _File:
                 if value is not None and value.type in ("arrow_function", "function_expression", "function"):
                     f = self.function_like(_text(prop), value, decl=m, cls=k)
                     k.methods.setdefault(f.name, f.id)
+                elif prop is not None:
+                    typ = _annotated(m) or _constructed(value)
+                    if typ:
+                        k.attrs.setdefault(_text(prop), typ)
+        members = body.named_children if body is not None else []
+        ctor = next(
+            (
+                m
+                for m in members
+                if m.type == "method_definition" and _text(m.child_by_field_name("name")) == "constructor"
+            ),
+            None,
+        )
+        if ctor is not None:
+            _constructor_attrs(ctor, k.attrs)
         return k
+
+    def interface(self, node) -> list[str]:
+        """An interface is kept as a class with no methods of its own; the classes that
+        implement it list it as a base."""
+        name = _text(node.child_by_field_name("name"))
+        cid = f"{self.mod.name}:{name}"
+        if not name or cid in self.classes:
+            return []
+        bases = []
+        for h in node.named_children:
+            if h.type == "extends_type_clause":
+                bases += [d for d in (_dotted(_strip_generic(c)) for c in h.named_children) if d and d[0] != "?"]
+        self.classes[cid] = Klass(
+            id=cid, name=name, module=self.mod.name, path=self.rel,
+            lineno=node.start_point[0] + 1, end_lineno=node.end_point[0] + 1, bases=bases,
+        )  # fmt: skip
+        self.mod.defs.setdefault(name, cid)
+        return [name]
 
     def declaration(self, node, decl=None, default: bool = False) -> list[str]:
         """Read a top-level declaration; returns the local names it defines."""
@@ -207,6 +241,8 @@ class _File:
             f = self.function_like(name, node, decl=decl)
             self.mod.defs.setdefault(name, f.id)
             return [name]
+        if t == "interface_declaration":
+            return self.interface(node)
         if t in ("class_declaration", "abstract_class_declaration", "class"):
             k = self.klass(node, decl=decl)
             if k:
@@ -459,6 +495,57 @@ def _dotted(node) -> str | None:
     return None
 
 
+def _strip_generic(node):
+    """``Foo`` for ``Foo<T>``."""
+    if node is not None and node.type == "generic_type":
+        return node.child_by_field_name("name") or (node.named_children[0] if node.named_children else None)
+    return node
+
+
+def _annotated(node) -> str | None:
+    ann = node.child_by_field_name("type")
+    typ = _strip_generic(next(iter(ann.named_children), None)) if ann is not None else None
+    d = _dotted(typ)
+    return d if d and d[0] != "?" else None
+
+
+def _constructed(value) -> str | None:
+    if value is not None and value.type == "new_expression":
+        d = _dotted(_strip_generic(value.child_by_field_name("constructor")))
+        return d if d and d[0] != "?" else None
+    return None
+
+
+def _constructor_attrs(ctor, attrs: dict) -> None:
+    """Attribute types a constructor sets up: TypeScript parameter properties
+    (``constructor(private readonly log: Logger)``), ``this.x = new X()`` and
+    ``this.x = param`` for a typed parameter."""
+    params = ctor.child_by_field_name("parameters")
+    types: dict[str, str] = {}
+    _param_types(params, types)
+    for p in params.named_children if params is not None else []:
+        is_property = any(c.type in ("accessibility_modifier", "readonly", "override_modifier") for c in p.children)
+        name = _text(p.child_by_field_name("pattern"))
+        if is_property and name in types:
+            attrs.setdefault(name, types[name])
+    body = ctor.child_by_field_name("body")
+    stack = [body] if body is not None else []
+    while stack:
+        n = stack.pop()
+        if n.type == "assignment_expression":
+            left, right = n.child_by_field_name("left"), n.child_by_field_name("right")
+            d = _dotted(left)
+            if d and d.startswith("self.") and d.count(".") == 1:
+                typ = _constructed(right) or (
+                    types.get(_text(right)) if right is not None and right.type == "identifier" else None
+                )
+                if typ:
+                    attrs.setdefault(d[5:], typ)
+        elif n.type in ("function_declaration", "class_declaration", "class"):
+            continue
+        stack.extend(n.named_children)
+
+
 def _param_types(params, out: dict) -> None:
     if params is None:
         return
@@ -466,7 +553,7 @@ def _param_types(params, out: dict) -> None:
         if p.type in ("required_parameter", "optional_parameter"):
             pattern, ann = p.child_by_field_name("pattern"), p.child_by_field_name("type")
             if pattern is not None and pattern.type == "identifier" and ann is not None:
-                typ = next((c for c in ann.named_children), None)
+                typ = _strip_generic(next((c for c in ann.named_children), None))
                 d = _dotted(typ)
                 if d:
                     out[_text(pattern)] = d
@@ -495,9 +582,9 @@ def _collect_calls(body, f: Func) -> None:
             if name is not None and name.type == "identifier":
                 typ = None
                 if ann is not None and ann.named_children:
-                    typ = _dotted(ann.named_children[0])
-                elif value is not None and value.type == "new_expression":
-                    typ = _dotted(value.child_by_field_name("constructor"))
+                    typ = _dotted(_strip_generic(ann.named_children[0]))
+                else:
+                    typ = _constructed(value)
                 if typ:
                     f.local_types[_text(name)] = typ
         stack.extend(reversed(n.named_children))

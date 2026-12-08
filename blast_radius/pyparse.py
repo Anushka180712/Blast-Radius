@@ -154,6 +154,7 @@ class Klass:
     end_lineno: int
     bases: list  # raw base expressions (dotted strings)
     methods: dict = field(default_factory=dict)  # name -> func id
+    attrs: dict = field(default_factory=dict)  # attribute -> dotted type name, for self.attr.method()
 
 
 @dataclass
@@ -293,6 +294,28 @@ def _local_types(fn) -> dict[str, str]:
     return types
 
 
+def _self_attr_types(init) -> dict[str, str]:
+    """``self.x = Thing(...)``, ``self.x: Thing = ...`` and ``self.x = param`` (with an annotated
+    parameter) inside ``__init__``."""
+    params = _local_types(init)
+    out: dict[str, str] = {}
+    for node in ast.walk(init):
+        if isinstance(node, ast.AnnAssign):
+            target, t = node.target, _annotation_type(node.annotation)
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target, value, t = node.targets[0], node.value, None
+            if isinstance(value, ast.Call):
+                func = _dotted(value.func)
+                t = func if func and func.split(".")[-1][:1].isupper() else None
+            elif isinstance(value, ast.Name):
+                t = params.get(value.id)
+        else:
+            continue
+        if t and isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) and target.value.id == "self":
+            out.setdefault(target.attr, t)
+    return out
+
+
 class _CallCollector(ast.NodeVisitor):
     """Collects call descriptors inside a function body, including nested defs."""
 
@@ -388,6 +411,13 @@ def _collect_defs(mod: Module, tree: ast.Module, classes: dict[str, Klass], func
                     f = _make_func(mod, sub, k)
                     funcs[f.id] = f
                     k.methods[sub.name] = f.id
+                elif isinstance(sub, ast.AnnAssign) and isinstance(sub.target, ast.Name):
+                    t = _annotation_type(sub.annotation)
+                    if t:
+                        k.attrs.setdefault(sub.target.id, t)
+            init = next((s for s in node.body if isinstance(s, ast.FunctionDef) and s.name == "__init__"), None)
+            if init is not None:
+                k.attrs.update({a: t for a, t in _self_attr_types(init).items() if a not in k.attrs})
 
 
 def _make_func(mod: Module, fn: ast.FunctionDef | ast.AsyncFunctionDef, cls: Klass | None) -> Func:
@@ -528,6 +558,10 @@ class Resolver:
                 if m and m != r:
                     out.append((m, "override"))
             return out
+        if head in ("self", "cls") and f.cls and len(parts) == 3:
+            typed = self._attr_type(f.cls, parts[1])
+            if typed:
+                return self._typed_method(typed, parts[2])
         if head == "super" and f.cls and len(parts) == 2:
             for b in self.bases_of(f.cls):
                 r = self.method_in_class(b, parts[1])
@@ -537,8 +571,7 @@ class Resolver:
         if head in f.local_types and len(parts) == 2:
             cls = self._resolve_type(mod, f.local_types[head])
             if cls:
-                r = self.method_in_class(cls, parts[1])
-                return [(r, "typed")] if r else []
+                return self._typed_method(cls, parts[1])
         if len(parts) == 1:
             r = self.lookup_name(mod, head)
             how = "local" if head in mod.defs else "import"
@@ -568,6 +601,33 @@ class Resolver:
         if 0 < len(cands) <= 3:
             return [(c, "name") for c in cands]
         return []
+
+    def _attr_type(self, cid: str, attr: str, seen=None) -> str | None:
+        """The class an attribute of ``cid`` (or of one of its bases) is declared to hold."""
+        seen = seen or set()
+        if cid in seen or cid not in self.classes:
+            return None
+        seen.add(cid)
+        k = self.classes[cid]
+        if attr in k.attrs:
+            mod = self.modules.get(k.module)
+            return self._resolve_type(mod, k.attrs[attr]) if mod else None
+        for b in self.bases_of(cid):
+            r = self._attr_type(b, attr, seen)
+            if r:
+                return r
+        return None
+
+    def _typed_method(self, cid: str, name: str) -> list[tuple[str, str]]:
+        """A method called on a value of a known class or interface, plus the versions that
+        subclasses and implementations provide (an interface has only those)."""
+        r = self.method_in_class(cid, name)
+        out = [(r, "typed")] if r else []
+        for sub in sorted(self.subclasses_of(cid)):
+            m = self.classes[sub].methods.get(name)
+            if m and m != r:
+                out.append((m, "override"))
+        return out[:8]
 
     def _resolve_type(self, mod, dotted: str) -> str | None:
         parts = dotted.split(".")

@@ -178,3 +178,49 @@ def test_ranges_for_history():
     ranges = jsparse.function_ranges(textwrap.dedent(FILES["src/math.ts"]), "src/math.ts")
     names = {q for (_, _, q) in ranges}
     assert {"add", "Calc", "Calc.total", "Calc.constructor", "sum"} <= names
+
+
+def _resolver_for(tmp_path, files):
+    from blast_radius.pyparse import Resolver
+
+    for rel, text in files.items():
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(textwrap.dedent(text))
+    modules, classes, funcs = {}, {}, {}
+    jsparse.parse_tree(str(tmp_path), modules, classes, funcs)
+    return Resolver(modules, classes, funcs), funcs
+
+
+def test_injected_services_and_interfaces_are_followed(tmp_path):
+    r, funcs = _resolver_for(
+        tmp_path,
+        {
+            "src/log.ts": """
+                export interface ILogger { log(msg: string): void }
+                export class ConsoleLogger implements ILogger { log(msg: string) {} }
+                export class FileLogger implements ILogger { log(msg: string) {} }
+                export class Clock { now(): number { return 0 } }
+                """,
+            "src/store.ts": """
+                import { ILogger, Clock } from "./log";
+                export class Store {
+                  private clock = new Clock();
+                  private backup: Map<string, Clock>;
+                  constructor(@ILogger private readonly logger: ILogger, clock2: Clock) {
+                    this.other = clock2;
+                  }
+                  save() {
+                    this.logger.log("saved");
+                    this.clock.now();
+                    this.other.now();
+                  }
+                }
+                """,
+        },
+    )
+    save = funcs["src.store:Store.save"]
+    calls = {d: r.resolve_call(save, d) for d, _ in save.calls}
+    assert {t for t, _ in calls["self.logger.log"]} == {"src.log:ConsoleLogger.log", "src.log:FileLogger.log"}
+    assert calls["self.clock.now"] == [("src.log:Clock.now", "typed")]
+    assert calls["self.other.now"] == [("src.log:Clock.now", "typed")]
