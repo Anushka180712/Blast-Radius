@@ -35,6 +35,21 @@ jobs:
       - run: pip install -r requirements-dev.txt -e .
       - run: pytest -q
 
+  browser:
+    # The explorer driven in Chromium: the graph draws, clicks lead to reports,
+    # opening another project works and fails politely, and phones get a usable layout.
+    runs-on: ubuntu-latest
+    env:
+      BLAST_BROWSER_REQUIRED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt -e . playwright==1.65.3
+      - run: python -m playwright install --with-deps chromium
+      - run: pytest -q tests/test_browser.py
+
   committed-store:
     # The store in data/ must stay readable by the code in this commit.
     runs-on: ubuntu-latest
