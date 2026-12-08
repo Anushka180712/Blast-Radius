@@ -290,6 +290,15 @@ def cmd_open(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_site(args: argparse.Namespace) -> int:
+    from . import site
+
+    with Store(_store_path(args)) as db:
+        result = site.build(db, args.out, limit=args.pages, depth=args.depth)
+    print(f"wrote {result['pages']} reports and a front page to {result['out']}")
+    return 0
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     from .serve import serve
 
@@ -356,6 +365,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--no-serve", action="store_true", help="only build the store, then exit")
     common(sp, json_flag=False)
     sp.set_defaults(func=cmd_open)
+
+    sp = sub.add_parser("site", help="write a static snapshot of the explorer, for any web host")
+    sp.add_argument("out", help="folder to write it to")
+    sp.add_argument("--pages", type=int, default=60, help="how many functions get a report (default: 60)")
+    sp.add_argument("--depth", type=int, default=3)
+    common(sp, json_flag=False)
+    sp.set_defaults(func=cmd_site)
 
     sp = sub.add_parser("ingest", help="build a store from a repository")
     sp.add_argument("repo", help="path to a git repository")

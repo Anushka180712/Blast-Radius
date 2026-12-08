@@ -50,7 +50,10 @@ def ingest(repo: str, store_path: str, max_commits: int = 2000) -> dict:
 
     modules, classes, funcs = parse_tree(repo)
     if not funcs:
-        raise ValueError(f"found no Python functions under {repo}")
+        raise ValueError(
+            f"found no Python functions in {repo}. Blast Radius builds its call graph from Python source, "
+            "so it needs a repository with Python code in it; other languages are not read yet"
+        )
     log.info("parsed %d modules, %d classes, %d functions", len(modules), len(classes), len(funcs))
 
     resolver = Resolver(modules, classes, funcs)

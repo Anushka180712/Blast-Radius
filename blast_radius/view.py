@@ -96,8 +96,20 @@ def asset(name: str) -> str:
     return resources.files("blast_radius").joinpath(f"assets/{name}").read_text(encoding="utf-8")
 
 
-def header(live: bool, query: str = "", depth: int = 3) -> str:
-    """The page header. A static page names the store; a served page carries the search box."""
+def header(live: bool, query: str = "", depth: int = 3, site: dict | None = None) -> str:
+    """The page header. A static page names the store; a served page carries the search box;
+    a page of a static site links home and searches the pages the site has."""
+    if site is not None:
+        options = "".join(f'<option value="{html.escape(name)}"></option>' for name in sorted(site["pages"]))
+        return (
+            f'<header class="top"><a class="mark" href="{html.escape(site["home"])}">{MARK_SVG} Blast Radius</a>'
+            '<form class="search" id="site-search" role="search" autocomplete="off">'
+            f'<input type="search" list="site-pages" value="{html.escape(query)}" '
+            f'placeholder="Jump to one of {len(site["pages"])} functions" aria-label="Jump to a function" '
+            f'spellcheck="false"><datalist id="site-pages">{options}</datalist>'
+            '<button type="submit">Show</button></form>'
+            '<div class="crumb" id="crumb"></div></header>'
+        )
     if not live:
         return (
             f'<header class="top"><div class="mark">{MARK_SVG} Blast Radius</div>'
@@ -128,16 +140,44 @@ def embed_json(payload: dict) -> str:
     return json.dumps(payload, separators=(",", ":")).replace("</", "<\\/").replace("<!--", "<\\!--")
 
 
-def render(db: Store, target: Target, depth: int = 3, limit: int = 40, live: bool = False) -> str:
+def render(
+    db: Store, target: Target, depth: int = 3, limit: int = 40, live: bool = False, site: dict | None = None
+) -> str:
+    """One report page. ``site`` (from ``blast site``) maps function ids to page URLs relative to
+    this page, under "links", and short names to the same URLs, under "pages", for the jump box."""
     report = analyse(db, target, depth=depth, limit=limit)
-    payload = embed_json({"report": report, "graph": build_graph(db, report), "live": live})
+    links = site["links"] if site else None
+    payload = embed_json({"report": report, "graph": build_graph(db, report), "live": live, "pages": links})
+    scripts = script_tag(asset("search.js")) if live else ""
+    if site:
+        scripts = site_script(site["pages"])
     return fill(
         asset("view.html"),
         BASE_CSS=asset("base.css"),
-        HEADER=header(live, target.label if target.kind != "diff" else "", depth),
-        SCRIPTS=script_tag(asset("search.js")) if live else "",
+        HEADER=header(live, target.label if target.kind != "diff" else "", depth, site=site),
+        SCRIPTS=scripts,
         TITLE=html.escape(f"{target.label} - blast radius"),
         DATA=payload,
+    )
+
+
+def site_script(pages: dict[str, str]) -> str:
+    """The jump box of a static site: pick a name, go to its page."""
+    return (
+        '<script type="application/json" id="site-map">'
+        + embed_json(pages)
+        + "</script>"
+        + script_tag(
+            "(() => {\n"
+            '  const map = JSON.parse(document.getElementById("site-map").textContent);\n'
+            '  const form = document.getElementById("site-search");\n'
+            "  if (!form) return;\n"
+            '  const input = form.querySelector("input");\n'
+            "  const go = () => { const url = map[input.value.trim()]; if (url) location.href = url; };\n"
+            '  input.addEventListener("change", go);\n'
+            '  form.addEventListener("submit", (ev) => { ev.preventDefault(); go(); });\n'
+            "})();\n"
+        )
     )
 
 

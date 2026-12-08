@@ -21,7 +21,7 @@ import relate
 
 from . import decisions, impact, journal
 from .store import Store, StoreError
-from .view import asset, fill, header, render, script_tag
+from .view import asset, fill, header, render, script_tag, site_script
 
 log = logging.getLogger(__name__)
 
@@ -51,7 +51,9 @@ def _num(n: int) -> str:
     return f"{n:,}"
 
 
-def home_page(db: Store, notice: impact.TargetError | None = None, query: str = "") -> str:
+def home_page(db: Store, notice: impact.TargetError | None = None, query: str = "", site: dict | None = None) -> str:
+    """The front page. With ``site`` (from ``blast site``) it links to static pages instead."""
+    href_of = (lambda target: site["links"][target]) if site else _link
     s = impact.summary(db)
     e = html.escape
     present = [x for x in EXAMPLES if _resolves(db, x)] or [h["id"] for h in impact.hotspots(db, limit=3)]
@@ -63,7 +65,7 @@ def home_page(db: Store, notice: impact.TargetError | None = None, query: str = 
         cands = [c.get("id") or c.get("path") for c in notice.candidates if c.get("id") or c.get("path")]
         if cands:
             parts.append(" Did you mean one of these?<ul>")
-            parts += [f'<li><a href="{e(_link(c))}">{e(_short(c))}</a></li>' for c in cands]
+            parts += [f'<li><a href="{e(href_of(c))}">{e(_short(c))}</a></li>' for c in cands]
             parts.append("</ul>")
         parts.append("</div></div>")
 
@@ -76,10 +78,16 @@ def home_page(db: Store, notice: impact.TargetError | None = None, query: str = 
         "the tests that reach it, the callers no test reaches, the files that quietly change with it, and the "
         "people who know it best. Coding agents ask the same graph over MCP.</p>",
         '<div class="tries"><span>Try</span>',
-        *(f'<a href="{e(_link(x))}">{e(_short(x))}</a>' for x in present),
+        *(f'<a href="{e(href_of(x))}">{e(_short(x))}</a>' for x in present),
         "</div>",
-        '<p class="own">Exploring your own project? Run <code>blast open path/to/repo</code> '
-        "or <code>blast open https://github.com/owner/project</code> with any git URL.</p>",
+        (
+            f'<p class="own">A static snapshot with {len(set(site["pages"].values()))} reports. '
+            "Clone the repository to search every function, or run <code>blast open</code> "
+            "on a project of your own.</p>"
+            if site
+            else '<p class="own">Exploring your own project? Run <code>blast open path/to/repo</code> '
+            "or <code>blast open https://github.com/owner/project</code> with any git URL.</p>"
+        ),
         f"</div>{HERO_ART}</div></section>",
         '<main class="page">',
     ]
@@ -113,7 +121,7 @@ def home_page(db: Store, notice: impact.TargetError | None = None, query: str = 
             tests = '<span class="zero">0</span>' if h["test_count"] == 0 else str(h["test_count"])
             where = f"{h['path']}:{h['lineno']}"
             parts.append(
-                f'<tr><td><a href="{e(_link(h["id"]))}" title="{e(where)}">{e(_short(h["id"]))}</a></td>'
+                f'<tr><td><a href="{e(href_of(h["id"]))}" title="{e(where)}">{e(_short(h["id"]))}</a></td>'
                 f'<td><i class="bar" style="width:{round(28 * h["fan_in"] / most_callers)}px"></i>{h["fan_in"]}</td>'
                 f"<td>{h['churn']}</td><td>{tests}</td></tr>"
             )
@@ -157,7 +165,7 @@ def home_page(db: Store, notice: impact.TargetError | None = None, query: str = 
         for d in notes:
             about = ", ".join(_short(a) for a in d["about"]) or "code that has since moved"
             first = d["about"][0] if d["about"] else ""
-            link = f'<a href="{e(_link(first))}">{e(about)}</a>' if first else e(about)
+            link = f'<a href="{e(href_of(first))}">{e(about)}</a>' if first else e(about)
             parts.append(
                 f'<div class="note"><p>{e(d["text"])}</p><div class="by">{link} · {e(d["author"] or "Unsigned")}, '
                 f"{_date(d['ts'])}</div></div>"
@@ -180,9 +188,9 @@ def home_page(db: Store, notice: impact.TargetError | None = None, query: str = 
         asset("home.html"),
         TITLE=e(f"{s['name']} - blast radius"),
         BASE_CSS=asset("base.css"),
-        HEADER=header(True, query).replace('<div class="crumb" id="crumb"></div>', _crumb(s)),
+        HEADER=header(not site, query, site=site).replace('<div class="crumb" id="crumb"></div>', _crumb(s)),
         BODY="\n".join(parts),
-        SCRIPTS=script_tag(asset("search.js")),
+        SCRIPTS=site_script(site["pages"]) if site else script_tag(asset("search.js")),
     )
 
 

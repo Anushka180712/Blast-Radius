@@ -1,0 +1,730 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>click._winconsole:_get_windows_console_stream - blast radius</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 18 18%27%3E%3Ccircle cx=%279%27 cy=%279%27 r=%278%27 fill=%27none%27 stroke=%27%23d9d5cb%27/%3E%3Ccircle cx=%279%27 cy=%279%27 r=%273%27 fill=%27%23cf4f1c%27/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #faf9f6;
+    --surface: #ffffff;
+    --ink: #1f2124;
+    --soft: #4a4d52;
+    --muted: #8a8d92;
+    --rule: #ebe8e1;
+    --rule-strong: #d9d5cb;
+    --accent: #cf4f1c;
+    --accent-ink: #b0410f;
+    --accent-wash: #fbeee7;
+    --amber: #9a6208;
+    --amber-wash: #fbf3e1;
+    --green: #2f7a4b;
+    --sage: #4f7a45;
+    --sage-wash: #edf4ea;
+    --plum: #8a4a7c;
+    --plum-wash: #f6ecf3;
+    --test: #6f8a3a;
+    /* One hue per distance from the change, used in the graph and the lists. */
+    --hop1: #d9962b;
+    --hop2: #6f9a5f;
+    --hop3: #9a5b8e;
+    --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    --serif: "Iowan Old Style", "Charter", "Source Serif Pro", Georgia, serif;
+    --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--bg); color: var(--ink); font: 14px/1.55 var(--sans); -webkit-font-smoothing: antialiased; }
+  button, input, select { font: inherit; color: inherit; }
+  a { color: inherit; text-decoration: none; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .top { border-top: 3px solid transparent;
+         border-image: linear-gradient(90deg, var(--accent), var(--hop1) 40%, var(--hop2) 70%, var(--hop3)) 1; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 24px; height: 56px; padding: 0 28px;
+         border-bottom: 1px solid var(--rule); background: var(--surface); }
+  .mark { display: flex; align-items: center; gap: 10px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; }
+  .mark svg { display: block; }
+  .crumb { color: var(--muted); font: 12.5px var(--mono); white-space: nowrap; }
+
+  .search { position: relative; display: flex; align-items: center; gap: 8px; flex: 0 1 460px; }
+  .search input[type="search"] { flex: 1; min-width: 0; height: 34px; padding: 0 12px; border: 1px solid var(--rule-strong);
+         border-radius: 8px; background: var(--bg); font: 13px var(--mono); }
+  .search input[type="search"]::-webkit-search-cancel-button { display: none; }
+  .search input[type="search"]:focus { outline: none; border-color: var(--soft); background: var(--surface); }
+  .search select { height: 34px; padding: 0 8px; border: 1px solid var(--rule-strong); border-radius: 8px;
+         background: var(--surface); font-size: 12.5px; color: var(--soft); }
+  .search button { height: 34px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--ink); color: #fff;
+         font-size: 12.5px; cursor: pointer; }
+  .search button:hover { background: #000; }
+  .hints { position: absolute; top: 40px; left: 0; right: 0; z-index: 5; margin: 0; padding: 4px; list-style: none;
+         background: var(--surface); border: 1px solid var(--rule); border-radius: 10px;
+         box-shadow: 0 10px 30px rgba(31, 33, 36, .08); }
+  .hints[hidden] { display: none; }
+  .hints li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 10px; border-radius: 6px; cursor: pointer; }
+  .hints li[aria-selected="true"] { background: var(--bg); }
+  .hints .id { font: 12.5px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hints .at { font: 11.5px var(--mono); color: var(--muted); white-space: nowrap; }
+
+  .avatar { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; flex: none;
+         font: 600 10.5px/1 var(--sans); color: #fff; letter-spacing: .02em; }
+
+  @media (max-width: 720px) {
+    .top { height: auto; flex-wrap: wrap; gap: 10px 16px; padding: 10px 16px; }
+    .crumb { display: none; }
+    .search { order: 3; flex: 1 1 100%; }
+  }
+
+  .layout { display: grid; grid-template-columns: minmax(360px, 440px) 1fr; height: calc(100% - 56px); }
+  .report { overflow-y: auto; padding: 32px 32px 64px; border-right: 1px solid var(--rule); background: var(--surface); }
+  .eyebrow { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .title { font: 600 19px/1.35 var(--mono); letter-spacing: -.01em; margin: 0; word-break: break-word; }
+  .loc { color: var(--muted); font: 12.5px var(--mono); margin-top: 4px; word-break: break-all; }
+
+  .risk { margin: 24px 0 8px; padding: 18px 18px 14px; border-radius: 12px; border: 1px solid var(--rule); }
+  .risk.high { background: var(--accent-wash); border-color: #f2d2c2; }
+  .risk.medium { background: var(--amber-wash); border-color: #eedcb4; }
+  .risk.low { background: var(--sage-wash); border-color: #d3e3cd; }
+  .risk .meter { background: rgba(31, 33, 36, .08); }
+  .risk-head { display: flex; align-items: baseline; justify-content: space-between; }
+  .risk-score { font: 600 30px/1 var(--sans); letter-spacing: -.02em; }
+  .risk-score small { font-size: 14px; font-weight: 400; color: var(--muted); margin-left: 2px; }
+  .risk-level { font-size: 13px; font-weight: 500; }
+  .meter { position: relative; height: 6px; border-radius: 3px; background: var(--rule); margin-top: 12px; overflow: hidden; }
+  .meter span { position: absolute; inset: 0 auto 0 0; border-radius: 3px; }
+  .risk-level.high { color: var(--accent-ink); } .risk-level.medium { color: var(--amber); } .risk-level.low { color: var(--green); }
+  .fill-high { background: var(--accent); } .fill-medium { background: var(--amber); } .fill-low { background: var(--green); }
+  .reasons { list-style: none; margin: 16px 0 0; padding: 0; color: var(--soft); }
+  .reasons li { padding-left: 16px; position: relative; margin: 6px 0; }
+  .reasons li::before { content: ""; position: absolute; left: 2px; top: .75em; width: 6px; height: 1px; background: var(--muted); }
+
+  .facts { display: grid; grid-template-columns: repeat(4, 1fr); margin: 28px 0 8px; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+  .fact { padding: 14px 0 12px; }
+  .fact + .fact { padding-left: 14px; border-left: 1px solid var(--rule); }
+  .fact b { display: block; font: 600 20px/1.1 var(--sans); }
+  .fact.f-dep b { color: var(--amber); } .fact.f-test b { color: var(--sage); } .fact.f-people b { color: var(--plum); }
+  .fact span { font-size: 12px; color: var(--muted); }
+  .fact.alert b { color: var(--accent-ink); }
+
+  section.block { margin-top: 30px; }
+  .block h2 { font-size: 13px; font-weight: 600; margin: 0 0 10px; display: flex; justify-content: space-between; align-items: baseline; }
+  .block h2 span { display: inline-flex; align-items: center; gap: 8px; }
+  .block h2 span::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--dot, var(--muted)); }
+  .block.b-dep { --dot: var(--hop1); } .block.b-test { --dot: var(--test); } .block.b-co { --dot: var(--hop3); }
+  .block.b-people { --dot: var(--accent); } .block.b-hist { --dot: var(--ink); }
+  .block.b-why { --dot: #c98a1b; } .block.b-esc { --dot: var(--plum); }
+  .note-card { margin: 0 0 10px; padding: 12px 14px 10px; background: #fff8e6; border: 1px solid #f0dfb2; border-left: 3px solid #d9a23a;
+               border-radius: 8px; }
+  .note-card p { margin: 0; color: var(--ink); font-size: 13.5px; line-height: 1.55; }
+  .note-card .by { margin-top: 6px; font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 10px; }
+  .note-card .by .about { font: 11.5px var(--mono); color: var(--amber); }
+  .note-card.near { background: var(--surface); border-left-color: var(--rule-strong); }
+  .steps { list-style: none; margin: 0; padding: 0; counter-reset: step; }
+  .steps li { display: grid; grid-template-columns: 24px 1fr; gap: 2px 10px; padding: 8px 0; border-top: 1px solid var(--rule); }
+  .steps li:first-child { border-top: 0; }
+  .steps .n { grid-row: span 2; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+              font: 600 11px var(--sans); color: #fff; background: var(--plum); }
+  .steps li.codeowner .n { background: var(--accent); } .steps li.former .n { background: var(--muted); }
+  .steps li.neighbour .n { background: var(--hop2); }
+  .steps .who { font-weight: 500; } .steps .why { font-size: 12px; color: var(--muted); }
+  .block h2 small { font-weight: 400; color: var(--muted); font-size: 12px; }
+  .list { list-style: none; margin: 0; padding: 0; }
+  .item { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 0;
+          border-top: 1px solid var(--rule); cursor: default; }
+  .item:first-child { border-top: 0; }
+  .item[hidden] { display: none; }
+  .item .name { font: 12.5px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .name.plain { font: 13px var(--sans); }
+  .item .meta { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .item.active .name { color: var(--accent); }
+  .tag { font-size: 11px; font-weight: 500; color: var(--accent-ink); background: var(--accent-wash); padding: 1px 7px; border-radius: 10px; }
+  .tag.co { color: var(--plum); background: var(--plum-wash); }
+  .claims { margin: 20px 0 0; padding: 12px 14px; border-radius: 10px; background: var(--plum-wash); border: 1px solid #e6d2e1; }
+  .claims > b { font-size: 13px; color: #6e3a63; }
+  .claims ul { list-style: none; margin: 6px 0 0; padding: 0; }
+  .claims li { padding: 5px 0; font-size: 12.5px; }
+  .claims small { font: 11.5px var(--mono); color: var(--muted); }
+  .claims .kind { font-size: 11px; font-weight: 500; padding: 1px 7px; border-radius: 8px; background: #fff; color: var(--plum); }
+  .claims .kind.hot { background: var(--accent-wash); color: var(--accent-ink); }
+  .tag.warn { color: var(--amber); background: var(--amber-wash); }
+  .learned { margin: 0 0 10px; font-size: 12.5px; color: var(--soft); }
+  .learned code { font: 12px var(--mono); color: var(--accent-ink); }
+  .learned small { color: var(--muted); }
+  .hop { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+  .tc { color: var(--sage); }
+  .item .who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .more { margin-top: 6px; background: none; border: 0; padding: 4px 0; color: var(--soft); font-size: 12.5px; cursor: pointer;
+          text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 3px; }
+  .more:hover { color: var(--ink); }
+  .note { color: var(--muted); font-size: 12.5px; margin: 8px 0 0; }
+  .cmd { background: var(--sage-wash); border: 1px solid #d3e3cd; border-left: 3px solid var(--test); border-radius: 8px; padding: 12px 14px; }
+  .cmd code { display: block; font: 12px/1.7 var(--mono); white-space: pre; color: var(--soft); max-height: 9.5em; overflow: auto; }
+  .copy { margin-top: 10px; border: 1px solid var(--rule-strong); background: var(--surface); border-radius: 6px; padding: 4px 10px;
+          font-size: 12px; cursor: pointer; }
+  .copy:hover { border-color: var(--soft); }
+  .sha { font: 11.5px var(--mono); color: var(--muted); margin-right: 8px; }
+  .fix { font-size: 10.5px; font-weight: 500; color: var(--amber); background: var(--amber-wash); padding: 1px 6px; border-radius: 8px; margin-left: 8px; }
+
+  .canvas { position: relative; overflow: hidden; }
+  .canvas svg { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  .canvas svg.dragging { cursor: grabbing; }
+  .toolbar { position: absolute; top: 18px; right: 20px; display: flex; gap: 8px; }
+  .seg { display: inline-flex; background: var(--surface); border: 1px solid var(--rule-strong); border-radius: 8px; padding: 2px; }
+  .seg button { border: 0; background: none; padding: 5px 12px; border-radius: 6px; font-size: 12.5px; color: var(--soft); cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+  .ghost { background: var(--surface); border: 1px solid var(--rule-strong); border-radius: 8px; padding: 5px 12px; font-size: 12.5px; color: var(--soft); cursor: pointer; }
+  .ghost:hover, .seg button:hover { color: var(--ink); }
+  .seg button[aria-pressed="true"]:hover { color: #fff; }
+  .legend { position: absolute; left: 24px; bottom: 18px; display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 12px; color: var(--soft);
+            background: rgba(255, 255, 255, .85); border: 1px solid var(--rule); border-radius: 999px; padding: 6px 14px; }
+  .legend span { display: inline-flex; align-items: center; gap: 7px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  .card { position: absolute; left: 24px; top: 18px; max-width: 420px; background: var(--surface); border: 1px solid var(--rule);
+          border-radius: 10px; padding: 12px 14px; box-shadow: 0 6px 24px rgba(31, 33, 36, .06); font-size: 12.5px; display: none; }
+  .card b { font: 600 12.5px var(--mono); word-break: break-all; }
+  .card .path { font: 12px var(--mono); color: var(--muted); margin-top: 2px; word-break: break-all; }
+  .card .line { margin-top: 8px; color: var(--soft); }
+  .card .open { display: inline-block; margin-top: 10px; font-weight: 500; color: var(--accent); }
+  .card .open:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .item a.name:hover { color: var(--accent); }
+  .card .chain { margin-top: 6px; font: 11.5px/1.6 var(--mono); color: var(--muted); }
+
+  .ring { fill: none; stroke: var(--rule); }
+  .ring.r1 { fill: #fdf6e8; stroke: #efd9ae; } .ring.r2 { fill: #f3f7f0; stroke: #d5e4cf; } .ring.r3 { fill: #f8f1f6; stroke: #e6d2e1; }
+  .ring.test { stroke: #d9e2c4; stroke-dasharray: 3 5; }
+  .ring-label { fill: var(--muted); font: 500 calc(11.5px * var(--k, 1)) var(--sans); letter-spacing: .02em; }
+  .ring-label.r1 { fill: var(--amber); } .ring-label.r2 { fill: var(--sage); } .ring-label.r3 { fill: var(--plum); }
+  .edge { fill: none; stroke: var(--rule-strong); stroke-width: 1.2; }
+  .edge.r1 { stroke: #e7c27f; } .edge.r2 { stroke: #a9c59e; } .edge.r3 { stroke: #cfa6c6; }
+  .edge.test { stroke: var(--test); stroke-opacity: .35; stroke-width: 1; }
+  .node { cursor: pointer; outline: none; }
+  .node circle { stroke: var(--surface); stroke-width: 2; }
+  .node.target circle { fill: var(--accent); }
+  .node.target circle.halo { fill: var(--accent); opacity: .16; stroke: none; }
+  .node.dependent.r1 circle { fill: var(--hop1); } .node.dependent.r2 circle { fill: var(--hop2); } .node.dependent.r3 circle { fill: var(--hop3); }
+  .node.untested circle { fill: var(--surface) !important; stroke: var(--accent); stroke-width: 2; }
+  .node.test rect { fill: var(--test); }
+  .node text { font: calc(12px * var(--k, 1)) var(--mono); fill: var(--soft); paint-order: stroke; stroke: var(--bg);
+               stroke-width: calc(4px * var(--k, 1)); stroke-linejoin: round; }
+  .node.target text { fill: var(--ink); font-weight: 600; }
+  .node.test text { fill: var(--muted); }
+  .node text.hover-only { display: none; }
+  svg.focus .edge, svg.focus .node { opacity: .14; transition: opacity .12s; }
+  svg.focus .on { opacity: 1; }
+  svg.focus .edge.on { stroke-width: 2; stroke-opacity: 1; }
+  svg.focus .edge.test.on { stroke: var(--test); stroke-opacity: 1; }
+  svg.focus .node.on text.hover-only { display: inline; }
+  .tests-off .test { display: none; }
+
+  .replay { position: absolute; left: 24px; right: 24px; bottom: 16px; display: grid; grid-template-columns: 34px 1fr;
+            gap: 6px 12px; align-items: center; padding: 10px 14px; background: rgba(255, 255, 255, .94);
+            border: 1px solid var(--rule); border-radius: 14px; box-shadow: 0 8px 24px rgba(120, 60, 20, .08); }
+  .replay[hidden] { display: none; }
+  .history .legend { display: none; }
+  .play { width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--accent); color: #fff; cursor: pointer; font-size: 12px; }
+  .play:hover { background: var(--accent-ink); }
+  .replay input[type=range] { width: 100%; accent-color: var(--accent); }
+  .now { grid-column: 2; font-size: 12.5px; color: var(--soft); min-height: 1.5em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .now .sha { font: 11.5px var(--mono); color: var(--muted); margin-right: 8px; }
+  .now .fixed { color: var(--amber); font-weight: 600; }
+  .now .count { color: var(--muted); float: right; margin-left: 12px; }
+  .wave { fill: none; stroke: var(--accent); stroke-width: 2; pointer-events: none; animation: wave 1.1s ease-out forwards; }
+  .wave.fix { stroke: var(--amber); }
+  @keyframes wave { from { r: 8px; opacity: .85; } to { r: 46px; opacity: 0; } }
+  .node.lit circle:not(.heat) { animation: lit .9s ease-out both; animation-delay: var(--delay, 0s); }
+  @keyframes lit { 0% { stroke: var(--surface); stroke-width: 2; } 35% { stroke: var(--accent); stroke-width: 5; } 100% { stroke: var(--surface); stroke-width: 2; } }
+  .node circle.heat { fill: var(--accent) !important; stroke: none !important; opacity: 0; pointer-events: none;
+                      transition: opacity .3s, r .3s; }
+  @media (prefers-reduced-motion: reduce) { .wave, .node.lit circle { animation: none; } }
+
+  @media (max-width: 960px) {
+    .layout { grid-template-columns: 1fr; grid-template-rows: auto 75vh; height: auto; }
+    .report { border-right: 0; border-bottom: 1px solid var(--rule); padding: 24px 20px 40px; }
+    .legend { border-radius: 12px; right: 16px; left: 16px; bottom: 12px; }
+    .replay { left: 12px; right: 12px; }
+  }
+</style>
+</head>
+<body>
+<header class="top"><a class="mark" href="../index.html"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="8" fill="none" stroke="#d9d5cb"/><circle cx="9" cy="9" r="4.5" fill="none" stroke="#b9b3a6"/><circle cx="9" cy="9" r="2" fill="#cf4f1c"/></svg> Blast Radius</a><form class="search" id="site-search" role="search" autocomplete="off"><input type="search" list="site-pages" value="click._winconsole:_get_windows_console_stream" placeholder="Jump to one of 58 functions" aria-label="Jump to a function" spellcheck="false"><datalist id="site-pages"><option value="BadParameter.__init__"></option><option value="BadParameter.format_message"></option><option value="Choice._normalized_mapping"></option><option value="ClickException.__init__"></option><option value="ClickException.format_message"></option><option value="Command.get_params"></option><option value="Command.get_short_help_str"></option><option value="Command.make_context"></option><option value="CommandCollection.get_command"></option><option value="CommandCollection.list_commands"></option><option value="CompletionItem.__init__"></option><option value="ConsoleStream.__init__"></option><option value="Context.exit"></option><option value="Context.get_parameter_source"></option><option value="Context.invoke"></option><option value="EchoingStdin._echo"></option><option value="Group.get_command"></option><option value="Group.list_commands"></option><option value="Group.parse_args"></option><option value="HelpFormatter.getvalue"></option><option value="HelpFormatter.section"></option><option value="HelpFormatter.write"></option><option value="HelpFormatter.write_dl"></option><option value="HelpFormatter.write_paragraph"></option><option value="MissingParameter.format_message"></option><option value="NoSuchOption.__init__"></option><option value="Option.get_default"></option><option value="Option.resolve_envvar_value"></option><option value="ParamType.fail"></option><option value="ParamType.split_envvar_value"></option><option value="ParamType.to_info_dict"></option><option value="Parameter.get_default"></option><option value="Parameter.get_error_hint"></option><option value="Parameter.resolve_envvar_value"></option><option value="ProgressBar.render_progress"></option><option value="UsageError.__init__"></option><option value="_Argument.process"></option><option value="_NonClosingTextIOWrapper.__init__"></option><option value="_WindowsConsoleRawIOBase.__init__"></option><option value="_find_binary_writer"></option><option value="_get_windows_console_stream"></option><option value="_normalize_opt"></option><option value="_outside_click_stacklevel"></option><option value="_split_opt"></option><option value="convert_type"></option><option value="echo"></option><option value="format_filename"></option><option value="get_current_context"></option><option value="isatty"></option><option value="open_stream"></option><option value="option"></option><option value="resolve_color_default"></option><option value="split_arg_string"></option><option value="src/click/parser.py"></option><option value="strip_ansi"></option><option value="style"></option><option value="term_len"></option><option value="wrap_text"></option></datalist><button type="submit">Show</button></form><div class="crumb" id="crumb"></div></header>
+<div class="layout">
+  <main class="report" id="report"></main>
+  <section class="canvas tests-off" id="canvas">
+    <svg id="svg" role="img" aria-label="Code that depends on the change, arranged by distance"></svg>
+    <div class="card" id="card"></div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="What to draw">
+        <button type="button" data-mode="callers" aria-pressed="true">Callers</button>
+        <button type="button" data-mode="tests" aria-pressed="false">Callers and tests</button>
+        <button type="button" data-mode="history" aria-pressed="false" id="history-tab">History</button>
+      </div>
+      <button type="button" class="ghost" id="reset">Reset view</button>
+    </div>
+    <div class="replay" id="replay" hidden>
+      <button type="button" class="play" id="play" aria-label="Play">▶</button>
+      <input type="range" id="scrub" min="0" value="0" aria-label="Commit">
+      <div class="now" id="now" aria-live="polite"></div>
+    </div>
+    <div class="legend">
+      <span><i class="dot" style="background:var(--accent)"></i>Changed</span>
+      <span><i class="dot" style="background:var(--hop1)"></i>Calls it</span>
+      <span><i class="dot" style="background:var(--hop2)"></i>2 away</span>
+      <span><i class="dot" style="background:var(--hop3)"></i>3 away</span>
+      <span><i class="dot" style="border:2px solid var(--accent)"></i>No test reaches it</span>
+      <span><i class="dot" style="background:var(--test);border-radius:2px"></i>Test</span>
+    </div>
+  </section>
+</div>
+<script id="data" type="application/json">{"report":{"target":{"query":"click._winconsole:_get_windows_console_stream","kind":"function","functions":1,"changed":{"total":1,"items":[{"id":"click._winconsole:_get_windows_console_stream","path":"src/click/_winconsole.py","lineno":272,"signature":"_get_windows_console_stream(f: t.TextIO, encoding: str | None, errors: str | None) -> t.TextIO | None","fan_in":3,"test_count":9,"churn":13,"fix_commits":2}],"truncated":false}},"repo":{"name":"click","head":"08b803cf32ce"},"risk":{"score":54,"level":"medium","reasons":["10 functions depend on this code","5 of them are not reached by any test","only indirect tests reach the changed code","9 files usually change alongside it with no import linking them"]},"dependents":{"total":10,"items":[{"id":"click._compat:get_text_stderr","path":"src/click/_compat.py","lineno":354,"depth":1,"confidence":1.0,"fan_in":2,"test_count":0,"via":["click._compat:get_text_stderr","click._winconsole:_get_windows_console_stream"],"score":1.04,"broke_before":0},{"id":"click._compat:get_text_stdin","path":"src/click/_compat.py","lineno":340,"depth":1,"confidence":1.0,"fan_in":1,"test_count":9,"via":["click._compat:get_text_stdin","click._winconsole:_get_windows_console_stream"],"score":1.02,"broke_before":0},{"id":"click._compat:get_text_stdout","path":"src/click/_compat.py","lineno":347,"depth":1,"confidence":1.0,"fan_in":1,"test_count":9,"via":["click._compat:get_text_stdout","click._winconsole:_get_windows_console_stream"],"score":1.02,"broke_before":0},{"id":"click._compat:open_stream","path":"src/click/_compat.py","lineno":374,"depth":2,"confidence":1.0,"fan_in":4,"test_count":9,"via":["click._compat:open_stream","click._compat:get_text_stdin","click._winconsole:_get_windows_console_stream"],"score":0.648,"broke_before":0},{"id":"click.exceptions:ClickException.show","path":"src/click/exceptions.py","lineno":57,"depth":2,"confidence":1.0,"fan_in":0,"test_count":0,"via":["click.exceptions:ClickException.show","click._compat:get_text_stderr","click._winconsole:_get_windows_console_stream"],"score":0.6,"broke_before":0},{"id":"click.exceptions:UsageError.show","path":"src/click/exceptions.py","lineno":87,"depth":2,"confidence":1.0,"fan_in":0,"test_count":0,"via":["click.exceptions:UsageError.show","click._compat:get_text_stderr","click._winconsole:_get_windows_console_stream"],"score":0.6,"broke_before":0},{"id":"click.utils:_LazyFile.__init__","path":"src/click/utils.py","lineno":116,"depth":3,"confidence":1.0,"fan_in":2,"test_count":9,"via":["click.utils:_LazyFile.__init__","click._compat:open_stream","click._compat:get_text_stdin","click._winconsole:_get_windows_console_stream"],"score":0.374,"broke_before":0},{"id":"click.utils:_LazyFile.open","path":"src/click/utils.py","lineno":149,"depth":3,"confidence":1.0,"fan_in":2,"test_count":0,"via":["click.utils:_LazyFile.open","click._compat:open_stream","click._compat:get_text_stdin","click._winconsole:_get_windows_console_stream"],"score":0.374,"broke_before":0},{"id":"click.types:File.convert","path":"src/click/types.py","lineno":955,"depth":3,"confidence":1.0,"fan_in":1,"test_count":0,"via":["click.types:File.convert","click._compat:open_stream","click._compat:get_text_stdin","click._winconsole:_get_windows_console_stream"],"score":0.367,"broke_before":0},{"id":"click.utils:open_file","path":"src/click/utils.py","lineno":377,"depth":3,"confidence":1.0,"fan_in":0,"test_count":8,"via":["click.utils:open_file","click._compat:open_stream","click._compat:get_text_stdin","click._winconsole:_get_windows_console_stream"],"score":0.36,"broke_before":0}],"truncated":false},"tests":{"total":9,"items":[{"id":"tests.test_utils.test_LazyFile:test_iter_lazyfile","path":"tests/test_utils/test_LazyFile.py","name":"test_iter_lazyfile","qualname":"test_iter_lazyfile","lineno":4,"depth":4,"covers":1,"broke_before":0},{"id":"tests.test_utils.test_open_file:test_open_file","path":"tests/test_utils/test_open_file.py","name":"test_open_file","qualname":"test_open_file","lineno":11,"depth":4,"covers":1,"broke_before":0},{"id":"tests.test_utils.test_open_file:test_open_file_atomic_permissions_existing_file","path":"tests/test_utils/test_open_file.py","name":"test_open_file_atomic_permissions_existing_file","qualname":"test_open_file_atomic_permissions_existing_file","lineno":83,"depth":4,"covers":1,"broke_before":0},{"id":"tests.test_utils.test_open_file:test_open_file_atomic_permissions_new_file","path":"tests/test_utils/test_open_file.py","name":"test_open_file_atomic_permissions_new_file","qualname":"test_open_file_atomic_permissions_new_file","lineno":100,"depth":4,"covers":1,"broke_before":0},{"id":"tests.test_utils.test_open_file:test_open_file_ignore_errors_stdin","path":"tests/test_utils/test_open_file.py","name":"test_open_file_ignore_errors_stdin","qualname":"test_open_file_ignore_errors_stdin","lineno":48,"depth":4,"covers":1,"broke_before":0},{"id":"tests.test_utils.test_open_file:test_open_file_ignore_invalid_utf8","path":"tests/test_utils/test_open_file.py","name":"test_open_file_ignore_invalid_utf8","qualname":"test_open_file_ignore_invalid_utf8","lineno":67,"depth":4,"covers":1,"broke_before":0},{"id":"tests.test_utils.test_open_file:test_open_file_ignore_no_encoding","path":"tests/test_utils/test_open_file.py","name":"test_open_file_ignore_no_encoding","qualname":"test_open_file_ignore_no_encoding","lineno":75,"depth":4,"covers":1,"broke_before":0},{"id":"tests.test_utils.test_open_file:test_open_file_pathlib_dash","path":"tests/test_utils/test_open_file.py","name":"test_open_file_pathlib_dash","qualname":"test_open_file_pathlib_dash","lineno":32,"depth":4,"covers":1,"broke_before":0},{"id":"tests.test_utils.test_open_file:test_open_file_respects_ignore","path":"tests/test_utils/test_open_file.py","name":"test_open_file_respects_ignore","qualname":"test_open_file_respects_ignore","lineno":59,"depth":4,"covers":1,"broke_before":0}],"truncated":false,"command":"pytest tests/test_utils/test_LazyFile.py::test_iter_lazyfile tests/test_utils/test_open_file.py::test_open_file tests/test_utils/test_open_file.py::test_open_file_atomic_permissions_existing_file tests/test_utils/test_open_file.py::test_open_file_atomic_permissions_new_file tests/test_utils/test_open_file.py::test_open_file_ignore_errors_stdin tests/test_utils/test_open_file.py::test_open_file_ignore_invalid_utf8 tests/test_utils/test_open_file.py::test_open_file_ignore_no_encoding tests/test_utils/test_open_file.py::test_open_file_pathlib_dash tests/test_utils/test_open_file.py::test_open_file_respects_ignore"},"blind_spots":{"total":5,"items":[{"id":"click._compat:get_text_stderr","path":"src/click/_compat.py","lineno":354,"depth":1,"confidence":1.0,"fan_in":2,"test_count":0,"via":["click._compat:get_text_stderr","click._winconsole:_get_windows_console_stream"],"score":1.04,"broke_before":0},{"id":"click.exceptions:ClickException.show","path":"src/click/exceptions.py","lineno":57,"depth":2,"confidence":1.0,"fan_in":0,"test_count":0,"via":["click.exceptions:ClickException.show","click._compat:get_text_stderr","click._winconsole:_get_windows_console_stream"],"score":0.6,"broke_before":0},{"id":"click.exceptions:UsageError.show","path":"src/click/exceptions.py","lineno":87,"depth":2,"confidence":1.0,"fan_in":0,"test_count":0,"via":["click.exceptions:UsageError.show","click._compat:get_text_stderr","click._winconsole:_get_windows_console_stream"],"score":0.6,"broke_before":0},{"id":"click.utils:_LazyFile.open","path":"src/click/utils.py","lineno":149,"depth":3,"confidence":1.0,"fan_in":2,"test_count":0,"via":["click.utils:_LazyFile.open","click._compat:open_stream","click._compat:get_text_stdin","click._winconsole:_get_windows_console_stream"],"score":0.374,"broke_before":0},{"id":"click.types:File.convert","path":"src/click/types.py","lineno":955,"depth":3,"confidence":1.0,"fan_in":1,"test_count":0,"via":["click.types:File.convert","click._compat:open_stream","click._compat:get_text_stdin","click._winconsole:_get_windows_console_stream"],"score":0.367,"broke_before":0}],"truncated":false,"note":"code in the blast radius that no test reaches through the call graph"},"co_change":{"total":11,"items":[{"path":"src/click/_compat.py","with_file":"src/click/_winconsole.py","commits":21,"confidence":0.488,"is_test":false,"hidden":false},{"path":"src/click/core.py","with_file":"src/click/_winconsole.py","commits":18,"confidence":0.419,"is_test":false,"hidden":true},{"path":"src/click/_termui_impl.py","with_file":"src/click/_winconsole.py","commits":16,"confidence":0.372,"is_test":false,"hidden":true},{"path":"src/click/types.py","with_file":"src/click/_winconsole.py","commits":16,"confidence":0.372,"is_test":false,"hidden":true},{"path":"src/click/utils.py","with_file":"src/click/_winconsole.py","commits":16,"confidence":0.372,"is_test":false,"hidden":true},{"path":"src/click/termui.py","with_file":"src/click/_winconsole.py","commits":15,"confidence":0.349,"is_test":false,"hidden":true},{"path":"src/click/testing.py","with_file":"src/click/_winconsole.py","commits":13,"confidence":0.302,"is_test":false,"hidden":false},{"path":"src/click/exceptions.py","with_file":"src/click/_winconsole.py","commits":12,"confidence":0.279,"is_test":false,"hidden":true},{"path":"src/click/formatting.py","with_file":"src/click/_winconsole.py","commits":11,"confidence":0.256,"is_test":false,"hidden":true},{"path":"src/click/parser.py","with_file":"src/click/_winconsole.py","commits":11,"confidence":0.256,"is_test":false,"hidden":true},{"path":"src/click/decorators.py","with_file":"src/click/_winconsole.py","commits":10,"confidence":0.233,"is_test":false,"hidden":true}],"truncated":false},"decisions":{"total":0,"items":[],"truncated":false},"claims":{"total":0,"items":[],"truncated":false},"escalation":{"total":2,"items":[{"step":1,"who":"David Lord","kind":"expert","why":"changed this code 4 times, most recently August 2023"},{"step":2,"who":"Andreas Backx","kind":"expert","why":"changed this code once, most recently December 2024"}],"truncated":false},"reviewers":{"total":16,"items":[{"name":"David Lord","score":3.366,"commits":20,"last_ts":1713982664,"knows":["click._winconsole:_get_windows_console_stream","click.types:File.convert","click._compat:open_stream"]},{"name":"Andreas Backx","score":0.41,"commits":1,"last_ts":1734899863,"knows":["click._winconsole:_get_windows_console_stream"]},{"name":"Eddie Girling","score":0.217,"commits":1,"last_ts":1784242206,"knows":["click.types:File.convert","click.utils:open_file"]},{"name":"Kevin Deldycke","score":0.161,"commits":1,"last_ts":1776786976,"knows":["click.exceptions:UsageError.show"]},{"name":"Martijn Pieters","score":0.156,"commits":2,"last_ts":1668013429,"knows":["click.types:File.convert","click._compat:open_stream","click.exceptions:UsageError.show"]}],"truncated":true},"history":{"total":13,"items":[{"sha":"45f89cd5d","subject":"Improve typing on Windows (#2803)","ts":1734899863,"is_fix":false,"author":"Andreas Backx","refs":[{"number":2803,"url":"https://github.com/pallets/click/issues/2803"}]},{"sha":"ec258fef8","subject":"use modern typing features","ts":1692550546,"is_fix":false,"author":"David Lord","refs":[]},{"sha":"0103c9570","subject":"add typing annotations","ts":1619192327,"is_fix":false,"author":"David Lord","refs":[]},{"sha":"00883dd3d","subject":"remove py2 parts of _compat module","ts":1587357868,"is_fix":false,"author":"David Lord","refs":[]},{"sha":"93ba3ba11","subject":"apply black","ts":1583531404,"is_fix":false,"author":"David Lord","refs":[]},{"sha":"3f49ec2b2","subject":"Detect a Windows console handle correctly using GetConsoleMode","ts":1538928663,"is_fix":false,"author":"Segev Finer","refs":[]},{"sha":"82f9c626f","subject":"Fix test for delayed progress bar display","ts":1526379936,"is_fix":true,"author":"Jan Christoph Bischko","refs":[]},{"sha":"5701c4000","subject":"Fix #744","ts":1488209649,"is_fix":true,"author":"Markus Unterwaditzer","refs":[{"number":744,"url":"https://github.com/pallets/click/issues/744"}]}],"truncated":true}},"graph":{"nodes":[{"id":"click._winconsole:_get_windows_console_stream","kind":"target","ring":0,"path":"src/click/_winconsole.py","line":272,"tests":9},{"id":"click._compat:get_text_stderr","kind":"dependent","ring":1,"path":"src/click/_compat.py","line":354,"tests":0,"score":1.04,"parent":"click._winconsole:_get_windows_console_stream"},{"id":"click._compat:get_text_stdin","kind":"dependent","ring":1,"path":"src/click/_compat.py","line":340,"tests":9,"score":1.02,"parent":"click._winconsole:_get_windows_console_stream"},{"id":"click._compat:get_text_stdout","kind":"dependent","ring":1,"path":"src/click/_compat.py","line":347,"tests":9,"score":1.02,"parent":"click._winconsole:_get_windows_console_stream"},{"id":"click._compat:open_stream","kind":"dependent","ring":2,"path":"src/click/_compat.py","line":374,"tests":9,"score":0.648,"parent":"click._compat:get_text_stdin"},{"id":"click.exceptions:ClickException.show","kind":"dependent","ring":2,"path":"src/click/exceptions.py","line":57,"tests":0,"score":0.6,"parent":"click._compat:get_text_stderr"},{"id":"click.exceptions:UsageError.show","kind":"dependent","ring":2,"path":"src/click/exceptions.py","line":87,"tests":0,"score":0.6,"parent":"click._compat:get_text_stderr"},{"id":"click.utils:_LazyFile.__init__","kind":"dependent","ring":3,"path":"src/click/utils.py","line":116,"tests":9,"score":0.374,"parent":"click._compat:open_stream"},{"id":"click.utils:_LazyFile.open","kind":"dependent","ring":3,"path":"src/click/utils.py","line":149,"tests":0,"score":0.374,"parent":"click._compat:open_stream"},{"id":"click.types:File.convert","kind":"dependent","ring":3,"path":"src/click/types.py","line":955,"tests":0,"score":0.367,"parent":"click._compat:open_stream"},{"id":"click.utils:open_file","kind":"dependent","ring":3,"path":"src/click/utils.py","line":377,"tests":8,"score":0.36,"parent":"click._compat:open_stream"}],"tests":[{"id":"tests.test_utils.test_LazyFile:test_iter_lazyfile","kind":"test","path":"tests/test_utils/test_LazyFile.py","line":4},{"id":"tests.test_utils.test_open_file:test_open_file","kind":"test","path":"tests/test_utils/test_open_file.py","line":11},{"id":"tests.test_utils.test_open_file:test_open_file_atomic_permissions_existing_file","kind":"test","path":"tests/test_utils/test_open_file.py","line":83},{"id":"tests.test_utils.test_open_file:test_open_file_atomic_permissions_new_file","kind":"test","path":"tests/test_utils/test_open_file.py","line":100},{"id":"tests.test_utils.test_open_file:test_open_file_ignore_errors_stdin","kind":"test","path":"tests/test_utils/test_open_file.py","line":48},{"id":"tests.test_utils.test_open_file:test_open_file_ignore_invalid_utf8","kind":"test","path":"tests/test_utils/test_open_file.py","line":67},{"id":"tests.test_utils.test_open_file:test_open_file_ignore_no_encoding","kind":"test","path":"tests/test_utils/test_open_file.py","line":75},{"id":"tests.test_utils.test_open_file:test_open_file_pathlib_dash","kind":"test","path":"tests/test_utils/test_open_file.py","line":32},{"id":"tests.test_utils.test_open_file:test_open_file_respects_ignore","kind":"test","path":"tests/test_utils/test_open_file.py","line":59}],"test_edges":[{"source":"tests.test_utils.test_LazyFile:test_iter_lazyfile","target":"click.utils:_LazyFile.__init__"},{"source":"tests.test_utils.test_open_file:test_open_file","target":"click.utils:open_file"},{"source":"tests.test_utils.test_open_file:test_open_file_atomic_permissions_existing_file","target":"click.utils:open_file"},{"source":"tests.test_utils.test_open_file:test_open_file_atomic_permissions_new_file","target":"click.utils:open_file"},{"source":"tests.test_utils.test_open_file:test_open_file_ignore_errors_stdin","target":"click.utils:open_file"},{"source":"tests.test_utils.test_open_file:test_open_file_ignore_invalid_utf8","target":"click.utils:open_file"},{"source":"tests.test_utils.test_open_file:test_open_file_ignore_no_encoding","target":"click.utils:open_file"},{"source":"tests.test_utils.test_open_file:test_open_file_pathlib_dash","target":"click.utils:open_file"},{"source":"tests.test_utils.test_open_file:test_open_file_respects_ignore","target":"click.utils:open_file"}],"people":[{"name":"David Lord","knows":["click._winconsole:_get_windows_console_stream","click.types:File.convert","click._compat:open_stream"]},{"name":"Andreas Backx","knows":["click._winconsole:_get_windows_console_stream"]},{"name":"Eddie Girling","knows":["click.types:File.convert","click.utils:open_file"]},{"name":"Kevin Deldycke","knows":["click.exceptions:UsageError.show"]},{"name":"Martijn Pieters","knows":["click.types:File.convert","click._compat:open_stream","click.exceptions:UsageError.show"]}],"timeline":[{"sha":"0ed40c880","ts":1398555778,"subject":"Split up click into a package","fix":false,"author":"Armin Ronacher","touched":["click.types:File.convert"]},{"sha":"f270dd208","ts":1399374015,"subject":"Added lazy file opening","fix":false,"author":"Armin Ronacher","touched":["click.exceptions:ClickException.show","click.exceptions:UsageError.show","click.types:File.convert"]},{"sha":"4034cecbb","ts":1399453297,"subject":"Allow the show function of click exceptions to work without context.","fix":false,"author":"Armin Ronacher","touched":["click.exceptions:UsageError.show"]},{"sha":"002c38d4c","ts":1399767510,"subject":"Improved stream support and added it to public API.","fix":false,"author":"Armin Ronacher","touched":["click._compat:open_stream"]},{"sha":"469ba25d5","ts":1400866137,"subject":"Implemented atomic file opening support.","fix":false,"author":"Armin Ronacher","touched":["click._compat:open_stream","click.types:File.convert"]},{"sha":"1407ecbb1","ts":1401026018,"subject":"Added support for BadParameter exceptions.","fix":false,"author":"Armin Ronacher","touched":["click.exceptions:ClickException.show","click.exceptions:UsageError.show"]},{"sha":"ae0572b66","ts":1401389286,"subject":"Errors now go to stderr.  This fixes #103","fix":true,"author":"Armin Ronacher","touched":["click.exceptions:ClickException.show","click.exceptions:UsageError.show"]},{"sha":"ddb112dd2","ts":1401430041,"subject":"Import tempfile late","fix":false,"author":"Armin Ronacher","touched":["click._compat:open_stream"]},{"sha":"0f894faab","ts":1401609015,"subject":"Miscellaneous documentation & docstring changes","fix":false,"author":"Kevin Yap","touched":["click._compat:open_stream","click.types:File.convert"]},{"sha":"ba3f66f1f","ts":1402241721,"subject":"Correctly print exceptions to stderr","fix":false,"author":"sloria","touched":["click.exceptions:ClickException.show"]},{"sha":"075a77bb2","ts":1407837941,"subject":"Added open_file function.","fix":false,"author":"Armin Ronacher","touched":["click.utils:open_file"]},{"sha":"a4d02ff64","ts":1407852503,"subject":"Fixed an rst syntax error","fix":true,"author":"Armin Ronacher","touched":["click.utils:open_file"]},{"sha":"5cf7f2ddf","ts":1408107802,"subject":"Added support for explicit color control.","fix":false,"author":"Armin Ronacher","touched":["click.exceptions:UsageError.show"]},{"sha":"f4961a819","ts":1433956054,"subject":"Some usability stuff for atomic writes","fix":false,"author":"Markus Unterwaditzer","touched":["click._compat:open_stream"]},{"sha":"bcf8feceb","ts":1446758467,"subject":"Implemented basic unicode console support for Python 2","fix":false,"author":"Armin Ronacher","touched":["click._winconsole:_get_windows_console_stream"]},{"sha":"a4e3811cc","ts":1446759795,"subject":"Do not write to the console if it's not a tty","fix":false,"author":"Armin Ronacher","touched":["click._winconsole:_get_windows_console_stream"]},{"sha":"2be872b4d","ts":1446806124,"subject":"Also use the console emulation on Python 3.  Refs #442","fix":false,"author":"Armin Ronacher","touched":["click._winconsole:_get_windows_console_stream"]},{"sha":"6e33882c1","ts":1446812679,"subject":"Set console to binary on windows as fallback","fix":false,"author":"Armin Ronacher","touched":["click._winconsole:_get_windows_console_stream"]},{"sha":"430833662","ts":1457553502,"subject":"make context.exit raise a custom exception","fix":false,"author":"Joe Jevnik","touched":["click.exceptions:ClickException.show"]},{"sha":"159d0e577","ts":1458902964,"subject":"Make pypy a bit happier on windows","fix":false,"author":"Armin Ronacher","touched":["click._winconsole:_get_windows_console_stream"]},{"sha":"9cfea1421","ts":1460005355,"subject":"issue #393: Usage error should show there is a --help option","fix":true,"author":"Ryan Siemens","touched":["click.exceptions:UsageError.show"]},{"sha":"2cae5e9c9","ts":1460694705,"subject":"issue #393: Show help hint only if there is a help option.","fix":false,"author":"Ryan Siemens","touched":["click.exceptions:UsageError.show"]},{"sha":"5701c4000","ts":1488209649,"subject":"Fix #744","fix":true,"author":"Markus Unterwaditzer","touched":["click._winconsole:_get_windows_console_stream"]},{"sha":"b8f574482","ts":1522495466,"subject":"'x' and 'a' filemodes use stdout when file is '-' (#929)","fix":false,"author":"Brandon Milton","touched":["click._compat:open_stream"]},{"sha":"c9633645d","ts":1522495487,"subject":"Use the realpath of original filename in _AtomicFile (#920)","fix":false,"author":"Florian Margaine","touched":["click._compat:open_stream"]},{"sha":"82f9c626f","ts":1526379936,"subject":"Fix test for delayed progress bar display","fix":true,"author":"Jan Christoph Bischko","touched":["click._compat:open_stream","click._winconsole:_get_windows_console_stream","click.exceptions:UsageError.show"]},{"sha":"1602436cd","ts":1535319683,"subject":"Simplify Exit Exception","fix":false,"author":"Stephen Rosen","touched":["click.exceptions:ClickException.show","click.exceptions:UsageError.show"]},{"sha":"3f49ec2b2","ts":1538928663,"subject":"Detect a Windows console handle correctly using GetConsoleMode","fix":false,"author":"Segev Finer","touched":["click._winconsole:_get_windows_console_stream"]},{"sha":"fb880d742","ts":1557159209,"subject":"open_file respects \"errors\" parameter","fix":true,"author":"Joe Ledger","touched":["click._compat:open_stream"]},{"sha":"fe257c9b4","ts":1568869169,"subject":"Preserve expected permissions in atomic open_file","fix":false,"author":"Anders Kaseorg","touched":["click._compat:open_stream"]},{"sha":"4e85c776e","ts":1581918443,"subject":"refactor open_stream and text stream utilities","fix":false,"author":"David Lord","touched":["click._compat:open_stream"]},{"sha":"93ba3ba11","ts":1583531404,"subject":"apply black","fix":false,"author":"David Lord","touched":["click._compat:open_stream","click._winconsole:_get_windows_console_stream","click.exceptions:ClickException.show","click.exceptions:UsageError.show","click.types:File.convert","click.utils:open_file"]},{"sha":"5f75f9ec3","ts":1583534283,"subject":"apply flake8","fix":false,"author":"David Lord","touched":["click.types:File.convert"]},{"sha":"f8f02bfc6","ts":1583681394,"subject":"apply pyupgrade","fix":false,"author":"David Lord","touched":["click._compat:open_stream","click.exceptions:UsageError.show"]},{"sha":"718485be4","ts":1583683028,"subject":"manual cleanup","fix":false,"author":"David Lord","touched":["click._compat:open_stream","click.exceptions:ClickException.show","click.exceptions:UsageError.show","click.types:File.convert"]},{"sha":"0dbffb30c","ts":1583778863,"subject":"ClickException goes to stderr","fix":false,"author":"David Lord","touched":["click.exceptions:ClickException.show"]},{"sha":"00883dd3d","ts":1587357868,"subject":"remove py2 parts of _compat module","fix":false,"author":"David Lord","touched":["click._compat:get_text_stdin","click._compat:get_text_stdout","click._compat:get_text_stderr","click._winconsole:_get_windows_console_stream","click.exceptions:ClickException.show","click.types:File.convert"]},{"sha":"b444e6355","ts":1587360169,"subject":"apply pyupgrade --py36-plus","fix":false,"author":"David Lord","touched":["click.exceptions:ClickException.show","click.exceptions:UsageError.show","click.types:File.convert"]},{"sha":"9897d81d0","ts":1587365654,"subject":"f-strings everywhere","fix":false,"author":"David Lord","touched":["click._compat:open_stream","click.exceptions:UsageError.show","click.types:File.convert"]},{"sha":"e79c2b47a","ts":1602376675,"subject":"get default before processing value","fix":false,"author":"David Lord","touched":["click.types:File.convert"]},{"sha":"03e2fee8a","ts":1617277297,"subject":"mark cli messages for translation","fix":false,"author":"Saif807380","touched":["click.exceptions:ClickException.show","click.exceptions:UsageError.show"]},{"sha":"8d49e146a","ts":1617478457,"subject":"mark more messages for translation","fix":false,"author":"David Lord","touched":["click.exceptions:ClickException.show","click.exceptions:UsageError.show"]},{"sha":"1167ebe1f","ts":1618238185,"subject":"use os.fsdecode to display paths","fix":false,"author":"David Lord","touched":["click.types:File.convert"]},{"sha":"0103c9570","ts":1619192327,"subject":"add typing annotations","fix":false,"author":"David Lord","touched":["click._compat:get_text_stdin","click._compat:get_text_stdout","click._compat:get_text_stderr","click._compat:open_stream","click._winconsole:_get_windows_console_stream","click.exceptions:ClickException.show","click.exceptions:UsageError.show","click.types:File.convert","click.utils:open_file"]},{"sha":"6143675b5","ts":1619194413,"subject":"remove _compat.get_strerror","fix":false,"author":"David Lord","touched":["click.types:File.convert"]},{"sha":"df114b1eb","ts":1635176329,"subject":"open_file hanldes pathlib.Path(\"-\")","fix":false,"author":"David Lord","touched":["click._compat:open_stream"]},{"sha":"99bf3ccfd","ts":1635176365,"subject":"update docs for open_file and types.Path","fix":false,"author":"David Lord","touched":["click.utils:open_file"]},{"sha":"08ecfd0e7","ts":1645370461,"subject":"keep !r format for now","fix":false,"author":"David Lord","touched":["click.types:File.convert"]},{"sha":"ecdeb0c62","ts":1651520290,"subject":"enable deferred evaluation of annotations","fix":false,"author":"Brian Grohe","touched":["click._compat:open_stream","click.types:File.convert"]},{"sha":"a1093bbe0","ts":1667936669,"subject":"Types: don't leave generic types without a parameter","fix":false,"author":"Martijn Pieters","touched":["click._compat:open_stream","click.exceptions:ClickException.show","click.exceptions:UsageError.show","click.types:File.convert","click.utils:open_file"]},{"sha":"085f414a0","ts":1668013429,"subject":"Type hinting: Low-hanging fruit improvements","fix":false,"author":"Martijn Pieters","touched":["click.types:File.convert"]},{"sha":"43c2e7f33","ts":1681047160,"subject":"format_filename replaces invalid bytes","fix":false,"author":"Frazer McLean","touched":["click._compat:open_stream","click.types:File.convert"]},{"sha":"ec258fef8","ts":1692550546,"subject":"use modern typing features","fix":false,"author":"David Lord","touched":["click._compat:get_text_stdin","click._compat:get_text_stdout","click._compat:get_text_stderr","click._compat:open_stream","click._winconsole:_get_windows_console_stream","click.exceptions:ClickException.show","click.exceptions:UsageError.show","click.types:File.convert","click.utils:open_file"]},{"sha":"9cf4e6429","ts":1703866158,"subject":"use ruff lint and format","fix":false,"author":"David Lord","touched":["click.types:File.convert"]},{"sha":"525c5f1f2","ts":1713982664,"subject":"update project files","fix":false,"author":"David Lord","touched":["click.types:File.convert"]},{"sha":"91b84061c","ts":1716228416,"subject":"adjust type hint for filename parameter in open_file to also take an os.PathLike","fix":false,"author":"danwusbu","touched":["click.utils:open_file"]},{"sha":"8c842a43e","ts":1729955543,"subject":"Pass 'color' explicitly in error echoing (#2273)","fix":true,"author":"Dan Ziring","touched":["click.exceptions:ClickException.show"]},{"sha":"45f89cd5d","ts":1734899863,"subject":"Improve typing on Windows (#2803)","fix":false,"author":"Andreas Backx","touched":["click._winconsole:_get_windows_console_stream"]},{"sha":"1241abaed","ts":1776786976,"subject":"Use non-shadowed help option name in error hint","fix":true,"author":"Kevin Deldycke","touched":["click.exceptions:UsageError.show"]},{"sha":"5b9630f50","ts":1778215328,"subject":"Localisation of more strings (#2902)","fix":false,"author":"Eric Platon","touched":["click.types:File.convert"]},{"sha":"77bd81f3f","ts":1779106090,"subject":"`types`: fix variance issues and improve type coverage","fix":true,"author":"jorenham","touched":["click.types:File.convert"]},{"sha":"7a0a3447f","ts":1784242206,"subject":"Mark clearly functions private status. Deprecated Python 2 utilities.","fix":false,"author":"Eddie Girling","touched":["click.types:File.convert","click.utils:open_file"]}]},"live":false,"pages":{"term_len":"click._compat--term_len.html","click._compat:term_len":"click._compat--term_len.html","Context.invoke":"click.core--Context.invoke.html","click.core:Context.invoke":"click.core--Context.invoke.html","src/click/parser.py":"src-click-parser.py.html","click._termui_impl:ProgressBar.render_progress":"click._termui_impl--ProgressBar.render_progress.html","click.types:ParamType.to_info_dict":"click.types--ParamType.to_info_dict.html","click._compat:_NonClosingTextIOWrapper.__init__":"click._compat--_NonClosingTextIOWrapper.__init__.html","click.core:Parameter.get_error_hint":"click.core--Parameter.get_error_hint.html","click.exceptions:MissingParameter.format_message":"click.exceptions--MissingParameter.format_message.html","click.core:Option.resolve_envvar_value":"click.core--Option.resolve_envvar_value.html","click.core:Parameter.resolve_envvar_value":"click.core--Parameter.resolve_envvar_value.html","click.exceptions:BadParameter.format_message":"click.exceptions--BadParameter.format_message.html","click.exceptions:NoSuchOption.__init__":"click.exceptions--NoSuchOption.__init__.html","click.testing:EchoingStdin._echo":"click.testing--EchoingStdin._echo.html","click._winconsole:_WindowsConsoleRawIOBase.__init__":"click._winconsole--_WindowsConsoleRawIOBase.__init__.html","click._winconsole:ConsoleStream.__init__":"click._winconsole--ConsoleStream.__init__.html","click.utils:echo":"click.utils--echo.html","click.types:ParamType.fail":"click.types--ParamType.fail.html","click.core:Command.get_params":"click.core--Command.get_params.html","click.exceptions:UsageError.__init__":"click.exceptions--UsageError.__init__.html","click.parser:_split_opt":"click.parser--_split_opt.html","click.shell_completion:CompletionItem.__init__":"click.shell_completion--CompletionItem.__init__.html","click.decorators:option":"click.decorators--option.html","click.types:convert_type":"click.types--convert_type.html","click.globals:get_current_context":"click.globals--get_current_context.html","click.core:Context.exit":"click.core--Context.exit.html","click._compat:strip_ansi":"click._compat--strip_ansi.html","click.core:Group.get_command":"click.core--Group.get_command.html","click.globals:resolve_color_default":"click.globals--resolve_color_default.html","click._compat:isatty":"click._compat--isatty.html","click.formatting:HelpFormatter.write":"click.formatting--HelpFormatter.write.html","click._compat:open_stream":"click._compat--open_stream.html","click.core:Option.get_default":"click.core--Option.get_default.html","click.utils:format_filename":"click.utils--format_filename.html","click.core:CommandCollection.get_command":"click.core--CommandCollection.get_command.html","click.shell_completion:split_arg_string":"click.shell_completion--split_arg_string.html","click.core:Group.list_commands":"click.core--Group.list_commands.html","click.types:Choice._normalized_mapping":"click.types--Choice._normalized_mapping.html","click.termui:style":"click.termui--style.html","click.formatting:HelpFormatter.write_dl":"click.formatting--HelpFormatter.write_dl.html","click.formatting:wrap_text":"click.formatting--wrap_text.html","click.core:Parameter.get_default":"click.core--Parameter.get_default.html","click._winconsole:_get_windows_console_stream":"click._winconsole--_get_windows_console_stream.html","click.core:Command.get_short_help_str":"click.core--Command.get_short_help_str.html","click.core:Context.get_parameter_source":"click.core--Context.get_parameter_source.html","click.exceptions:ClickException.__init__":"click.exceptions--ClickException.__init__.html","click.core:Command.make_context":"click.core--Command.make_context.html","click.exceptions:BadParameter.__init__":"click.exceptions--BadParameter.__init__.html","click.formatting:HelpFormatter.section":"click.formatting--HelpFormatter.section.html","click.parser:_Argument.process":"click.parser--_Argument.process.html","click.types:ParamType.split_envvar_value":"click.types--ParamType.split_envvar_value.html","click._compat:_find_binary_writer":"click._compat--_find_binary_writer.html","click.core:CommandCollection.list_commands":"click.core--CommandCollection.list_commands.html","click.formatting:HelpFormatter.getvalue":"click.formatting--HelpFormatter.getvalue.html","click.formatting:HelpFormatter.write_paragraph":"click.formatting--HelpFormatter.write_paragraph.html","click.core:Group.parse_args":"click.core--Group.parse_args.html","click.parser:_normalize_opt":"click.parser--_normalize_opt.html","click.core:_outside_click_stacklevel":"click.core--_outside_click_stacklevel.html","click.exceptions:ClickException.format_message":"click.exceptions--ClickException.format_message.html"}}</script>
+<script>
+(() => {
+  "use strict";
+  const { report, graph, live, pages } = JSON.parse(document.getElementById("data").textContent);
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const short = (id) => id.slice(id.indexOf(":") + 1);
+  const leaf = (id) => short(id).split(".").pop();
+  const day = (ts) => new Date(ts * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  // A steady colour per person, picked from the page's own palette.
+  const AVATAR = ["#cf4f1c", "#c4851f", "#5f8a55", "#8a4a7c", "#a0522d", "#6f8a3a", "#b85c7a", "#7a6a3a"];
+  const avatar = (name) => {
+    let h = 0;
+    for (const ch of name) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+    const initials = name.split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "?";
+    return `<i class="avatar" style="background:${AVATAR[h % AVATAR.length]}" aria-hidden="true">${esc(initials)}</i>`;
+  };
+
+  // ---------------------------------------------------------------- report
+  const r = report, t = r.target, risk = r.risk;
+  const crumb = $("#crumb");
+  if (crumb) crumb.textContent = `${r.repo.name} · ${r.repo.head}`;
+  // Served by `blast serve`, every function links to its own blast radius. In a static
+  // snapshot (`blast site`), only the functions that have a page of their own do.
+  const href = (id) => live ? `/radius?target=${encodeURIComponent(id)}` : (pages && pages[id]) || null;
+  const first = t.changed.items[0];
+  const where = t.kind === "function" && first
+    ? `${first.path}:${first.lineno}`
+    : t.changed.items.slice(0, 5).map((c) => short(c.id)).join(", ") + (t.changed.total > 5 ? ` and ${t.changed.total - 5} more` : "");
+  const eyebrow = { function: "Changing a function", class: "Changing a class", file: "Changing a file", diff: "Your uncommitted changes" }[t.kind] || "Changing";
+
+  const PREVIEW = 6;
+  const list = (key, items, render, empty) => {
+    if (!items.length) return empty ? `<p class="note">${empty}</p>` : "";
+    const rows = items.map((x, i) => render(x).replace("<li", `<li data-i="${i}"${i >= PREVIEW ? " hidden" : ""}`)).join("");
+    const more = items.length > PREVIEW ? `<button class="more" type="button" data-more="${key}">Show all ${items.length}</button>` : "";
+    return `<ul class="list" data-list="${key}">${rows}</ul>${more}`;
+  };
+  const count = (b) => b.truncated ? `${b.items.length} of ${b.total}` : `${b.total}`;
+  const fnName = (id) => href(id)
+    ? `<a class="name link" href="${esc(href(id))}" title="Open the blast radius of ${esc(id)}">${esc(short(id))}</a>`
+    : `<span class="name" title="${esc(id)}">${esc(short(id))}</span>`;
+  const fnRow = (id, meta) => `<li class="item" data-id="${esc(id)}">${fnName(id)}<span class="meta">${meta}</span></li>`;
+
+  let html = `<div class="eyebrow">${eyebrow}</div><h1 class="title">${esc(t.kind === "function" ? short(t.query) : t.query)}</h1><div class="loc">${esc(where)}</div>`;
+  html += `<div class="risk ${risk.level}"><div class="risk-head"><span class="risk-score">${risk.score}<small>/100</small></span>`
+        + `<span class="risk-level ${risk.level}">${risk.level[0].toUpperCase() + risk.level.slice(1)} risk</span></div>`
+        + `<div class="meter"><span class="fill-${risk.level}" style="width:${Math.max(2, risk.score)}%"></span></div>`
+        + `<ul class="reasons">${risk.reasons.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
+  html += `<div class="facts">`
+        + `<div class="fact f-dep"><b>${r.dependents.total}</b><span>dependents</span></div>`
+        + `<div class="fact${r.blind_spots.total ? " alert" : ""}"><b>${r.blind_spots.total}</b><span>untested</span></div>`
+        + `<div class="fact f-test"><b>${r.tests.total}</b><span>tests</span></div>`
+        + `<div class="fact f-people"><b>${r.reviewers.total}</b><span>people</span></div></div>`;
+
+  const taken = r.claims || { total: 0, items: [] };
+  if (taken.total) {
+    html += `<section class="claims" role="status"><b>Someone is working near this code</b><ul>`
+          + taken.items.map((c) => `<li><span class="kind ${c.kind === "same code" ? "hot" : ""}">${esc(c.kind)}</span> `
+              + `<b>${esc(c.agent)}</b>${c.note ? ` · ${esc(c.note)}` : ""}<br><small>${c.shared.slice(0, 4).map((x) => esc(short(x))).join(", ")}</small></li>`).join("")
+          + `</ul></section>`;
+  }
+  const notes = r.decisions || { total: 0, items: [] };
+  if (notes.total) {
+    html += `<section class="block b-why"><h2><span>Why it is this way</span> <small>${count(notes)}</small></h2>`
+          + notes.items.map((d) => `<div class="note-card${d.direct ? "" : " near"}"><p>${esc(d.text)}</p><div class="by">`
+              + `<span>${esc(d.author || "Unsigned")} · ${day(d.ts)}</span>`
+              + (d.commit ? `<span class="about">${esc(d.commit.slice(0, 9))}</span>` : "")
+              + (d.direct ? "" : `<span class="about">about ${d.about.map((a) => esc(short(a))).join(", ")}</span>`)
+              + `</div></div>`).join("")
+          + `</section>`;
+  }
+
+  html += `<section class="block b-dep"><h2><span>Depends on it</span> <small>${count(r.dependents)}</small></h2>`
+        + list("dependents", r.dependents.items, (d) => fnRow(d.id, (d.broke_before ? `<span class="tag warn">broke before</span> ` : "") + (d.test_count
+            ? `<i class="hop" style="background:var(--hop${Math.min(d.depth, 3)})"></i>${d.depth === 1 ? "direct" : d.depth + " hops"} · <span class="tc">${plural(d.test_count, "test", "tests")}</span>`
+            : `<span class="tag">untested</span>`)), "Nothing calls this code.") + `</section>`;
+
+  html += `<section class="block b-test"><h2><span>Tests to run</span> <small>${count(r.tests)}</small></h2>`;
+  const learned = r.tests.items.filter((x) => x.broke_before);
+  if (learned.length) {
+    html += `<p class="learned">Failed before when this code changed, so they run first: `
+          + learned.map((x) => `<code>${esc(short(x.id))}</code> <small>${x.broke_before}×</small>`).join(", ") + `</p>`;
+  }
+  html += r.tests.command
+    ? `<div class="cmd"><code>${esc(r.tests.command.split(" ").join("\n       ").replace("\n       ", " "))}</code><button class="copy" id="copy" type="button">Copy command</button></div>`
+    : `<p class="note">No test reaches this code through the call graph.</p>`;
+  html += `</section>`;
+
+  if (r.co_change.total) {
+    html += `<section class="block b-co"><h2><span>Usually changes with it</span> <small>${count(r.co_change)}</small></h2>`
+          + list("co_change", r.co_change.items, (c) =>
+              `<li class="item"><span class="name" title="${esc(c.path)}">${esc(c.path)}</span><span class="meta">${c.hidden ? `<span class="tag co">no import</span> ` : ""}${Math.round(c.confidence * 100)}%</span></li>`)
+          + `<p class="note">How often a commit to this file also touched the other one. “No import” marks coupling the code itself does not show.</p></section>`;
+  }
+  const chain = r.escalation || { total: 0, items: [] };
+  if (chain.total) {
+    html += `<section class="block b-esc"><h2><span>If it breaks, call</span> <small>in this order</small></h2><ol class="steps">`
+          + chain.items.map((e) => `<li class="${esc(e.kind)}"><span class="n">${e.step}</span><span class="who">${esc(e.who)}</span><span class="why">${esc(e.why)}</span></li>`).join("")
+          + `</ol></section>`;
+  }
+  if (r.reviewers.total) {
+    html += `<section class="block b-people"><h2><span>Best reviewers</span> <small>${count(r.reviewers)}</small></h2>`
+          + list("reviewers", r.reviewers.items, (p) =>
+              `<li class="item" data-person="${esc(p.name)}"><span class="who">${avatar(p.name)}<span class="name plain">${esc(p.name)}</span></span><span class="meta">${plural(p.commits, "commit", "commits")} · ${day(p.last_ts)}</span></li>`)
+          + `</section>`;
+  }
+  if (r.history.total) {
+    html += `<section class="block b-hist"><h2><span>Recent changes</span> <small>${count(r.history)}</small></h2>`
+          + list("history", r.history.items, (h) =>
+              `<li class="item"><span class="name plain" title="${esc(h.subject)}"><span class="sha">${esc(h.sha.slice(0, 7))}</span>${esc(h.subject)}${h.is_fix ? `<span class="fix">fix</span>` : ""}</span><span class="meta">${day(h.ts)}</span></li>`)
+          + `</section>`;
+  }
+  $("#report").innerHTML = html;
+
+  document.querySelectorAll("[data-more]").forEach((btn) => btn.addEventListener("click", () => {
+    const ul = document.querySelector(`[data-list="${btn.dataset.more}"]`);
+    const open = btn.dataset.open === "1";
+    ul.querySelectorAll("li").forEach((li) => { if (+li.dataset.i >= PREVIEW) li.hidden = open; });
+    btn.dataset.open = open ? "0" : "1";
+    btn.textContent = open ? `Show all ${ul.children.length}` : "Show fewer";
+  }));
+  const copy = $("#copy");
+  if (copy) copy.addEventListener("click", () => navigator.clipboard.writeText(r.tests.command).then(() => {
+    copy.textContent = "Copied";
+    setTimeout(() => { copy.textContent = "Copy command"; }, 1500);
+  }));
+
+  // ---------------------------------------------------------------- layout
+  // A radial tree: the change in the middle, each dependent on the ring for its
+  // distance, hung from the next function on its shortest path to the change.
+  const STEP = 170;
+  const nodes = graph.nodes;
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const targets = nodes.filter((n) => n.kind === "target");
+  const children = new Map(nodes.map((n) => [n.id, []]));
+  const orphans = [];
+  nodes.forEach((n) => {
+    if (n.kind === "target") return;
+    if (n.parent && byId.has(n.parent)) children.get(n.parent).push(n.id); else orphans.push(n.id);
+  });
+  // A dependent whose parent fell outside the row limit hangs from the first target.
+  if (targets.length) children.get(targets[0].id).push(...orphans);
+  const weight = new Map();
+  const leaves = (id) => {
+    if (!weight.has(id)) {
+      const kids = children.get(id);
+      weight.set(id, kids.length ? kids.reduce((s, k) => s + leaves(k), 0) : 1);
+    }
+    return weight.get(id);
+  };
+  const total = targets.reduce((s, n) => s + leaves(n.id), 0) || 1;
+  const centreRadius = targets.length > 1 ? Math.max(40, targets.length * 9) : 0;
+  const place = (id, a0, a1) => {
+    const n = byId.get(id);
+    n.angle = (a0 + a1) / 2;
+    n.radius = n.kind === "target" ? centreRadius : centreRadius + n.ring * STEP;
+    n.x = Math.cos(n.angle) * n.radius;
+    n.y = Math.sin(n.angle) * n.radius;
+    const kids = children.get(id).slice().sort((p, q) => leaves(q) - leaves(p));
+    let a = a0;
+    kids.forEach((k) => { const span = (a1 - a0) * leaves(k) / leaves(id); place(k, a, a + span); a += span; });
+  };
+  let start = -Math.PI / 2;
+  targets.forEach((n) => { const span = 2 * Math.PI * leaves(n.id) / total; place(n.id, start, start + span); start += span; });
+
+  const maxRing = Math.max(0, ...nodes.map((n) => n.ring));
+  const testRadius = centreRadius + (maxRing + 1) * STEP;
+  const testEdges = graph.test_edges.filter((e) => byId.has(e.target));
+  graph.tests.forEach((tn) => {
+    const hits = testEdges.filter((e) => e.source === tn.id).map((e) => byId.get(e.target));
+    tn.want = Math.atan2(hits.reduce((s, m) => s + Math.sin(m.angle), 0), hits.reduce((s, m) => s + Math.cos(m.angle), 0));
+  });
+  const ordered = graph.tests.slice().sort((p, q) => p.want - q.want);
+  ordered.forEach((tn, i) => {
+    tn.angle = ordered[0].want + (i / ordered.length) * 2 * Math.PI;
+    tn.radius = testRadius;
+    tn.x = Math.cos(tn.angle) * testRadius;
+    tn.y = Math.sin(tn.angle) * testRadius;
+    byId.set(tn.id, tn);
+  });
+
+  // ---------------------------------------------------------------- drawing
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = $("#svg");
+  const make = (name, attrs, parent) => {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    parent.appendChild(e);
+    return e;
+  };
+  const scene = make("g", {}, svg);
+  // Outer rings first, so each band of colour sits on top of the one beyond it.
+  for (let ring = maxRing; ring >= 1; ring--) {
+    const rad = centreRadius + ring * STEP;
+    const band = `r${Math.min(ring, 3)}`;
+    make("circle", { class: `ring ${band}`, r: rad }, scene);
+    make("text", { class: `ring-label ${band}`, x: 8, y: -rad - 8 }, scene).textContent = ring === 1 ? "calls it directly" : `${ring} calls away`;
+  }
+  if (graph.tests.length) {
+    make("circle", { class: "ring test", r: testRadius }, scene);
+    make("text", { class: "ring-label test", x: 8, y: -testRadius - 8 }, scene).textContent = "tests";
+  }
+
+  const curve = (p, q) => {
+    // Bend edges slightly towards the centre so siblings fan out instead of overlapping.
+    const k = 0.82, mx = (p.x + q.x) / 2 * k, my = (p.y + q.y) / 2 * k;
+    return `M${p.x},${p.y} Q${mx},${my} ${q.x},${q.y}`;
+  };
+  const edges = [];
+  const edgeLayer = make("g", {}, scene);
+  nodes.forEach((n) => {
+    if (n.kind !== "dependent") return;
+    const p = n.parent && byId.has(n.parent) ? byId.get(n.parent) : targets[0];
+    if (p) edges.push({ a: n.id, b: p.id, el: make("path", { class: `edge r${Math.min(n.ring, 3)}`, d: curve(n, p) }, edgeLayer) });
+  });
+  testEdges.forEach((e) => {
+    edges.push({ a: e.source, b: e.target, el: make("path", { class: "edge test", d: curve(byId.get(e.source), byId.get(e.target)) }, edgeLayer) });
+  });
+
+  const ringSize = new Map();
+  nodes.forEach((n) => ringSize.set(n.ring, (ringSize.get(n.ring) || 0) + 1));
+  const els = new Map();
+  [...nodes, ...graph.tests].forEach((n) => {
+    const untested = n.kind === "dependent" && !n.tests;
+    const band = n.kind === "dependent" ? ` r${Math.min(n.ring, 3)}` : "";
+    const g = make("g", { class: `node ${n.kind}${band}${untested ? " untested" : ""}`, transform: `translate(${n.x},${n.y})`, tabindex: 0 }, scene);
+    if (n.kind === "test") make("rect", { x: -4, y: -4, width: 8, height: 8, rx: 2 }, g);
+    else {
+      if (n.kind === "target" && targets.length === 1) make("circle", { class: "halo", r: 18 }, g);
+      make("circle", { r: n.kind === "target" ? (targets.length > 1 ? 6 : 9) : 6 }, g);
+    }
+    const crowded = n.kind === "test" || (ringSize.get(n.ring) || 0) > 26;
+    const right = n.radius === 0 || Math.cos(n.angle) >= -0.05;
+    const label = make("text", {
+      x: n.radius === 0 ? 14 : right ? 11 : -11, y: 4,
+      "text-anchor": right ? "start" : "end",
+      class: crowded ? "hover-only" : "",
+    }, g);
+    const name = n.kind === "target" && targets.length === 1 ? short(n.id) : leaf(n.id);
+    label.textContent = name.length > 28 ? name.slice(0, 27) + "…" : name;
+    g.addEventListener("mouseenter", () => focus(n.id));
+    g.addEventListener("mouseleave", () => (pinned ? focus(pinned) : unfocus()));
+    g.addEventListener("focus", () => focus(n.id));
+    g.addEventListener("click", (ev) => { ev.stopPropagation(); pinned = n.id; focus(n.id); });
+    if (href(n.id) && n.kind !== "target") g.addEventListener("dblclick", () => { location.href = href(n.id); });
+    g.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && href(n.id) && n.kind !== "target") location.href = href(n.id); });
+    els.set(n.id, g);
+  });
+
+  // ---------------------------------------------------------------- interaction
+  let pinned = null;
+  const card = $("#card");
+  const chainTo = (id) => {
+    const out = [];
+    let cur = byId.get(id);
+    while (cur && cur.kind === "dependent") { out.push(cur.id); cur = byId.get(cur.parent) || targets[0]; }
+    if (cur) out.push(cur.id);
+    return out;
+  };
+  const below = (id, acc = new Set()) => { (children.get(id) || []).forEach((k) => { acc.add(k); below(k, acc); }); return acc; };
+
+  function focus(id, extra = []) {
+    const n = byId.get(id);
+    const keep = new Set([id]);
+    if (n.kind === "test") {
+      testEdges.filter((e) => e.source === id).forEach((e) => chainTo(e.target).forEach((x) => keep.add(x)));
+    } else {
+      chainTo(id).forEach((x) => keep.add(x));
+      below(id).forEach((x) => keep.add(x));
+      testEdges.filter((e) => e.target === id).forEach((e) => keep.add(e.source));
+    }
+    extra.forEach((x) => chainTo(x).forEach((y) => keep.add(y)));
+    svg.classList.add("focus");
+    els.forEach((g, nid) => g.classList.toggle("on", keep.has(nid)));
+    edges.forEach((e) => e.el.classList.toggle("on", keep.has(e.a) && keep.has(e.b)));
+    document.querySelectorAll(".item[data-id]").forEach((li) => li.classList.toggle("active", li.dataset.id === id));
+
+    const lines = [`<b>${esc(short(n.id))}</b>`, `<div class="path">${esc(n.path)}:${n.line}</div>`];
+    if (n.kind === "dependent") {
+      const reach = n.tests ? `${plural(n.tests, "test reaches", "tests reach")} it.` : "No test reaches it.";
+      lines.push(`<div class="line">${n.ring === 1 ? "Calls the change directly" : `${n.ring} calls away from the change`}. ${reach}</div>`);
+      if (n.ring > 1) lines.push(`<div class="chain">${chainTo(id).map((x) => esc(leaf(x))).join(" → ")}</div>`);
+    } else if (n.kind === "target") {
+      lines.push(`<div class="line">${plural(n.tests, "test reaches", "tests reach")} it.</div>`);
+    } else {
+      const direct = testEdges.filter((e) => e.source === id).length;
+      lines.push(`<div class="line">Calls ${plural(direct, "function", "functions")} in this view directly.</div>`);
+    }
+    if (href(n.id) && n.kind !== "target") lines.push(`<a class="open" href="${esc(href(n.id))}">Open its blast radius</a>`);
+    card.innerHTML = lines.join("");
+    card.style.display = "block";
+  }
+  function unfocus() {
+    svg.classList.remove("focus");
+    els.forEach((g) => g.classList.remove("on"));
+    edges.forEach((e) => e.el.classList.remove("on"));
+    document.querySelectorAll(".item.active").forEach((li) => li.classList.remove("active"));
+    card.style.display = "none";
+  }
+  svg.addEventListener("click", () => { pinned = null; unfocus(); });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { pinned = null; unfocus(); } });
+  document.querySelectorAll(".item[data-id]").forEach((li) => {
+    li.addEventListener("mouseenter", () => { if (byId.has(li.dataset.id)) focus(li.dataset.id); });
+    li.addEventListener("mouseleave", () => (pinned ? focus(pinned) : unfocus()));
+  });
+  document.querySelectorAll(".item[data-person]").forEach((li) => {
+    const person = graph.people.find((p) => p.name === li.dataset.person);
+    if (!person || !person.knows.length) return;
+    li.addEventListener("mouseenter", () => focus(person.knows[0], person.knows.slice(1)));
+    li.addEventListener("mouseleave", () => (pinned ? focus(pinned) : unfocus()));
+  });
+
+  const canvas = $("#canvas");
+  document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => {
+    document.querySelectorAll(".seg button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    canvas.classList.toggle("tests-off", b.dataset.mode !== "tests");
+    setHistory(b.dataset.mode === "history");
+    fit();
+  }));
+
+  // ---------------------------------------------------------------- history replay
+  // Step through the commits that touched this picture. Each one sends a wave out from the
+  // functions it changed, along the call chains to everything that depends on them, and
+  // leaves a little heat behind so often-changed code glows brighter as time goes on.
+  const commits = graph.timeline || [];
+  const replay = $("#replay"), scrub = $("#scrub"), now = $("#now"), play = $("#play");
+  if (!commits.length) $("#history-tab").hidden = true;
+  scrub.max = Math.max(0, commits.length - 1);
+  const heat = new Map();
+  els.forEach((g, id) => {
+    const n = byId.get(id);
+    if (n && n.kind !== "test") {
+      const h = document.createElementNS(NS, "circle");
+      h.setAttribute("class", "heat");
+      h.setAttribute("r", "6");
+      g.insertBefore(h, g.firstChild);
+      heat.set(id, h);
+    }
+  });
+  let timer = null, shown = -1;
+  const paintHeat = (upto) => {
+    const counts = new Map();
+    for (let i = 0; i <= upto; i++) commits[i].touched.forEach((id) => counts.set(id, (counts.get(id) || 0) + 1));
+    const top = Math.max(1, ...counts.values());
+    heat.forEach((h, id) => {
+      const c = counts.get(id) || 0;
+      h.style.opacity = c ? String(0.12 + 0.28 * c / top) : "0";
+      h.setAttribute("r", String(c ? 9 + 9 * c / top : 6));
+    });
+  };
+  const ripple = (c) => {
+    c.touched.forEach((id) => {
+      const n = byId.get(id);
+      if (!n) return;
+      make("circle", { class: `wave${c.fix ? " fix" : ""}`, cx: n.x, cy: n.y, r: 8 }, scene)
+        .addEventListener("animationend", (ev) => ev.target.remove());
+      below(id).forEach((k) => {
+        const g = els.get(k), m = byId.get(k);
+        if (!g || !m) return;
+        g.classList.remove("lit");
+        void g.getBBox();  // restart the animation
+        g.style.setProperty("--delay", `${0.18 * Math.max(1, m.ring - n.ring)}s`);
+        g.classList.add("lit");
+      });
+    });
+  };
+  const show = (i, animate) => {
+    if (!commits.length) return;
+    i = Math.max(0, Math.min(commits.length - 1, i));
+    const c = commits[i];
+    scrub.value = String(i);
+    paintHeat(i);
+    if (animate && i !== shown) ripple(c);
+    shown = i;
+    const names = c.touched.map((x) => leaf(x)).slice(0, 3).join(", ") + (c.touched.length > 3 ? ` +${c.touched.length - 3}` : "");
+    now.innerHTML = `<span class="count">${i + 1} of ${commits.length}</span><span class="sha">${esc(c.sha.slice(0, 7))}</span>`
+      + `${c.fix ? `<span class="fixed">fix</span> ` : ""}${esc(c.subject)} <span style="color:var(--muted)">· ${esc(c.author)}, ${day(c.ts)} · ${esc(names)}</span>`;
+  };
+  const stop = () => { clearInterval(timer); timer = null; play.textContent = "▶"; play.setAttribute("aria-label", "Play"); };
+  const begin = () => {
+    if (shown >= commits.length - 1) show(0, true);
+    timer = setInterval(() => { if (shown >= commits.length - 1) stop(); else show(shown + 1, true); }, 1100);
+    play.textContent = "❚❚";
+    play.setAttribute("aria-label", "Pause");
+  };
+  play.addEventListener("click", () => (timer ? stop() : begin()));
+  scrub.addEventListener("input", () => { stop(); show(+scrub.value, true); });
+  function setHistory(on) {
+    replay.hidden = !on;
+    canvas.classList.toggle("history", on);
+    if (on) { show(shown < 0 ? 0 : shown, false); } else { stop(); heat.forEach((h) => { h.style.opacity = "0"; }); }
+  }
+
+  // ---------------------------------------------------------------- pan and zoom
+  let view;
+  const scale = () => {
+    const b = svg.getBoundingClientRect();
+    return b.width && b.height ? Math.max(view.w / b.width, view.h / b.height) : 1;
+  };
+  const apply = () => {
+    svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.h}`);
+    svg.style.setProperty("--k", scale().toFixed(3)); // keeps labels the same size on screen
+  };
+  function fit() {
+    const withTests = !canvas.classList.contains("tests-off") && graph.tests.length;
+    const e = (withTests ? testRadius : centreRadius + Math.max(1, maxRing) * STEP) + 120;
+    view = { x: -e, y: -e, w: 2 * e, h: 2 * e };
+    apply();
+  }
+  fit();
+  $("#reset").addEventListener("click", fit);
+  svg.addEventListener("wheel", (ev) => {
+    ev.preventDefault();
+    const b = svg.getBoundingClientRect(), s = scale();
+    const px = view.x + view.w / 2 + (ev.clientX - b.left - b.width / 2) * s;
+    const py = view.y + view.h / 2 + (ev.clientY - b.top - b.height / 2) * s;
+    const k = Math.min(4, Math.max(0.25, Math.exp(ev.deltaY * 0.0015)));
+    view = { x: px - (px - view.x) * k, y: py - (py - view.y) * k, w: view.w * k, h: view.h * k };
+    apply();
+  }, { passive: false });
+  let drag = null;
+  svg.addEventListener("pointerdown", (ev) => {
+    if (ev.target.closest(".node")) return;
+    drag = { x: ev.clientX, y: ev.clientY, v: { ...view } };
+    svg.classList.add("dragging");
+  });
+  window.addEventListener("pointermove", (ev) => {
+    if (!drag) return;
+    const s = scale();
+    view = { ...view, x: drag.v.x - (ev.clientX - drag.x) * s, y: drag.v.y - (ev.clientY - drag.y) * s };
+    apply();
+  });
+  window.addEventListener("pointerup", () => { drag = null; svg.classList.remove("dragging"); });
+})();
+</script>
+<script type="application/json" id="site-map">{"term_len":"click._compat--term_len.html","Context.invoke":"click.core--Context.invoke.html","src/click/parser.py":"src-click-parser.py.html","ProgressBar.render_progress":"click._termui_impl--ProgressBar.render_progress.html","ParamType.to_info_dict":"click.types--ParamType.to_info_dict.html","_NonClosingTextIOWrapper.__init__":"click._compat--_NonClosingTextIOWrapper.__init__.html","Parameter.get_error_hint":"click.core--Parameter.get_error_hint.html","MissingParameter.format_message":"click.exceptions--MissingParameter.format_message.html","Option.resolve_envvar_value":"click.core--Option.resolve_envvar_value.html","Parameter.resolve_envvar_value":"click.core--Parameter.resolve_envvar_value.html","BadParameter.format_message":"click.exceptions--BadParameter.format_message.html","NoSuchOption.__init__":"click.exceptions--NoSuchOption.__init__.html","EchoingStdin._echo":"click.testing--EchoingStdin._echo.html","_WindowsConsoleRawIOBase.__init__":"click._winconsole--_WindowsConsoleRawIOBase.__init__.html","ConsoleStream.__init__":"click._winconsole--ConsoleStream.__init__.html","echo":"click.utils--echo.html","ParamType.fail":"click.types--ParamType.fail.html","Command.get_params":"click.core--Command.get_params.html","UsageError.__init__":"click.exceptions--UsageError.__init__.html","_split_opt":"click.parser--_split_opt.html","CompletionItem.__init__":"click.shell_completion--CompletionItem.__init__.html","option":"click.decorators--option.html","convert_type":"click.types--convert_type.html","get_current_context":"click.globals--get_current_context.html","Context.exit":"click.core--Context.exit.html","strip_ansi":"click._compat--strip_ansi.html","Group.get_command":"click.core--Group.get_command.html","resolve_color_default":"click.globals--resolve_color_default.html","isatty":"click._compat--isatty.html","HelpFormatter.write":"click.formatting--HelpFormatter.write.html","open_stream":"click._compat--open_stream.html","Option.get_default":"click.core--Option.get_default.html","format_filename":"click.utils--format_filename.html","CommandCollection.get_command":"click.core--CommandCollection.get_command.html","split_arg_string":"click.shell_completion--split_arg_string.html","Group.list_commands":"click.core--Group.list_commands.html","Choice._normalized_mapping":"click.types--Choice._normalized_mapping.html","style":"click.termui--style.html","HelpFormatter.write_dl":"click.formatting--HelpFormatter.write_dl.html","wrap_text":"click.formatting--wrap_text.html","Parameter.get_default":"click.core--Parameter.get_default.html","_get_windows_console_stream":"click._winconsole--_get_windows_console_stream.html","Command.get_short_help_str":"click.core--Command.get_short_help_str.html","Context.get_parameter_source":"click.core--Context.get_parameter_source.html","ClickException.__init__":"click.exceptions--ClickException.__init__.html","Command.make_context":"click.core--Command.make_context.html","BadParameter.__init__":"click.exceptions--BadParameter.__init__.html","HelpFormatter.section":"click.formatting--HelpFormatter.section.html","_Argument.process":"click.parser--_Argument.process.html","ParamType.split_envvar_value":"click.types--ParamType.split_envvar_value.html","_find_binary_writer":"click._compat--_find_binary_writer.html","CommandCollection.list_commands":"click.core--CommandCollection.list_commands.html","HelpFormatter.getvalue":"click.formatting--HelpFormatter.getvalue.html","HelpFormatter.write_paragraph":"click.formatting--HelpFormatter.write_paragraph.html","Group.parse_args":"click.core--Group.parse_args.html","_normalize_opt":"click.parser--_normalize_opt.html","_outside_click_stacklevel":"click.core--_outside_click_stacklevel.html","ClickException.format_message":"click.exceptions--ClickException.format_message.html"}</script><script>
+(() => {
+  const map = JSON.parse(document.getElementById("site-map").textContent);
+  const form = document.getElementById("site-search");
+  if (!form) return;
+  const input = form.querySelector("input");
+  const go = () => { const url = map[input.value.trim()]; if (url) location.href = url; };
+  input.addEventListener("change", go);
+  form.addEventListener("submit", (ev) => { ev.preventDefault(); go(); });
+})();
+</script>
+</body>
+</html>

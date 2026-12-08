@@ -13,15 +13,24 @@ terminal, a coding agent over MCP, or a pull request in CI.
 
 ## Try it in a minute
 
+**No install:** a static snapshot of the explorer, with 58 reports from click, is at
+<https://anushka180712.github.io/Blast-Radius/>.
+
+**On your machine** you need Python 3.10 or newer and git. There is no database server to run:
+Relate is a library, installed with the package, and the graph is one file in this repository.
 The repository ships with a graph of [pallets/click](https://github.com/pallets/click), so there
 is nothing to build first.
 
 ```sh
 git clone https://github.com/Anushka180712/Blast-Radius.git && cd Blast-Radius
-python3 -m venv .venv && . .venv/bin/activate
+python3 -m venv .venv
+source .venv/bin/activate          # on Windows: .venv\Scripts\activate
 pip install -e .
 blast --store data/click.rl serve --open
 ```
+
+`blast` lives inside the virtual environment, so in a new terminal run
+`source .venv/bin/activate` again first; "command not found: blast" means it is not active.
 
 That opens <http://localhost:8765>: search for any function, read its report, and click through
 the graph from one caller to the next. The same answers are available at the terminal:
@@ -58,6 +67,12 @@ blast open .                                         # the repository you are in
 blast open ~/code/my-service                         # any local checkout
 blast open https://github.com/pallets/itsdangerous   # or any git URL (https, ssh, git@)
 ```
+
+**Which repositories work.** Any git repository with Python in it, local or remote, public or
+one you can clone. The call graph, tests and blind spots come from the Python code. History
+(co-change, owners, who to ask) is read for every file, so in a mixed-language project those
+cover the other languages too. A repository with no Python at all is refused with a message
+that says so; other languages are not parsed yet.
 
 A local repository gets its store next to it as `blast-radius.rl`. A URL is cloned once into
 `~/.cache/blast-radius/` and pulled again on later runs. The graph is rebuilt only when the
@@ -136,6 +151,8 @@ everything since a revision. A name that does not resolve returns the closest ma
 - `blast open`: build the graph for any repository, by path or git URL, and open the explorer.
 - `blast serve`: a local explorer with search, a radial graph and click-through between reports.
 - `blast view`: one report as a single offline HTML file to attach or share.
+- `blast site`: a static snapshot of the explorer (front page plus linked reports) for any web
+  host. The [live demo](https://anushka180712.github.io/Blast-Radius/) is built with it.
 - **History replay** in both pages: a slider (or Play) over every commit that touched the code
   in the picture. Each commit sends a wave out from what it changed along the call chains to
   everything that depends on it, fixes in amber, and leaves heat behind on code that changes often.
@@ -301,6 +318,7 @@ flowchart LR
 | `journal.py` | The JSON Lines journals beside a store, and short, retried write access to it. |
 | `backtest.py` | Scores past blast radii against the fix commits that followed them. |
 | `sources.py` | `blast open`: finds or clones a repository from a path or git URL and rebuilds its store only when HEAD moves. |
+| `site.py` | `blast site`: the front page and reports as linked static files. |
 | `owners.py` | CODEOWNERS rules (gitignore-style patterns, last match wins), read at ingestion. |
 
 ### Data model
@@ -622,6 +640,8 @@ of it is [`examples/term_len.html`](examples/term_len.html).
   5,074 function-level modifications and 257 co-change pairs. `make store` rebuilds it.
 - **`data/click.decisions.jsonl`**: the decision journal for that store.
 - **`examples/`**: text, JSON and HTML output for `term_len`, produced from that store.
+- **`docs/`**: the static snapshot GitHub Pages serves (`make site` rebuilds it) and the
+  README's screenshots.
 - Your own stores go wherever `--store` or `$BLAST_RADIUS_STORE` points (default
   `./blast-radius.rl`). They are ignored by git.
 

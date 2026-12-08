@@ -212,7 +212,7 @@
 <script>
 (() => {
   "use strict";
-  const { report, graph, live } = JSON.parse(document.getElementById("data").textContent);
+  const { report, graph, live, pages } = JSON.parse(document.getElementById("data").textContent);
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const short = (id) => id.slice(id.indexOf(":") + 1);
@@ -232,8 +232,9 @@
   const r = report, t = r.target, risk = r.risk;
   const crumb = $("#crumb");
   if (crumb) crumb.textContent = `${r.repo.name} · ${r.repo.head}`;
-  // Served by `blast serve`: every function links to its own blast radius.
-  const href = (id) => `/radius?target=${encodeURIComponent(id)}`;
+  // Served by `blast serve`, every function links to its own blast radius. In a static
+  // snapshot (`blast site`), only the functions that have a page of their own do.
+  const href = (id) => live ? `/radius?target=${encodeURIComponent(id)}` : (pages && pages[id]) || null;
   const first = t.changed.items[0];
   const where = t.kind === "function" && first
     ? `${first.path}:${first.lineno}`
@@ -248,7 +249,7 @@
     return `<ul class="list" data-list="${key}">${rows}</ul>${more}`;
   };
   const count = (b) => b.truncated ? `${b.items.length} of ${b.total}` : `${b.total}`;
-  const fnName = (id) => live
+  const fnName = (id) => href(id)
     ? `<a class="name link" href="${esc(href(id))}" title="Open the blast radius of ${esc(id)}">${esc(short(id))}</a>`
     : `<span class="name" title="${esc(id)}">${esc(short(id))}</span>`;
   const fnRow = (id, meta) => `<li class="item" data-id="${esc(id)}">${fnName(id)}<span class="meta">${meta}</span></li>`;
@@ -454,8 +455,8 @@
     g.addEventListener("mouseleave", () => (pinned ? focus(pinned) : unfocus()));
     g.addEventListener("focus", () => focus(n.id));
     g.addEventListener("click", (ev) => { ev.stopPropagation(); pinned = n.id; focus(n.id); });
-    if (live && n.kind !== "target") g.addEventListener("dblclick", () => { location.href = href(n.id); });
-    g.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && live && n.kind !== "target") location.href = href(n.id); });
+    if (href(n.id) && n.kind !== "target") g.addEventListener("dblclick", () => { location.href = href(n.id); });
+    g.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && href(n.id) && n.kind !== "target") location.href = href(n.id); });
     els.set(n.id, g);
   });
 
@@ -498,7 +499,7 @@
       const direct = testEdges.filter((e) => e.source === id).length;
       lines.push(`<div class="line">Calls ${plural(direct, "function", "functions")} in this view directly.</div>`);
     }
-    if (live && n.kind !== "target") lines.push(`<a class="open" href="${esc(href(n.id))}">Open its blast radius</a>`);
+    if (href(n.id) && n.kind !== "target") lines.push(`<a class="open" href="${esc(href(n.id))}">Open its blast radius</a>`);
     card.innerHTML = lines.join("");
     card.style.display = "block";
   }
