@@ -26,7 +26,9 @@ CODEOWNERS, someone's memory. Blast Radius joins them in one [Relate](https://re
 graph, stored as a single file, so one question gets one connected answer: for a person in the
 browser or terminal, a coding agent over MCP, or a pull request in CI.
 
-![The blast radius of click's term_len function](docs/view.png)
+![Searching for term_len, reading its report, pinning a call chain, showing the tests, and replaying its history](docs/tour.gif)
+
+<!-- demo video -->
 
 ## Quick start
 
@@ -101,7 +103,10 @@ A repository with none of the three is refused with a message that says so.
 For JavaScript and TypeScript, calls are followed through ES imports (named, default, aliased,
 namespace), `require`, re-exports, classes and `this`, `extends`/`super`, constructor
 parameter types, `new X()`, and CommonJS `module.exports` and `prototype` assignments.
-`@/` and `~/` imports are taken to mean `src/`. Type declaration files and minified bundles
+Calls on fields resolve too: TypeScript parameter properties (`constructor(private
+readonly log: ILogger)`), typed fields and `this.x = new X()`; a call through an interface
+reaches every class that `implements` it (in Python, `self.x = X()` and annotated attributes
+work the same way). `@/` and `~/` imports are taken to mean `src/`. Type declaration files and minified bundles
 are skipped.
 
 **Where things go.** A folder gets its store next to it as `blast-radius.rl`; a URL is cloned
@@ -109,18 +114,34 @@ into `~/.cache/blast-radius/`. The graph is rebuilt only when there are new comm
 a project again is instant. Reading click's last 2,000 commits takes about 15 seconds; small
 projects take a second or two. `--rebuild` forces a fresh build and `--no-serve` only builds.
 
-![The explorer on another project, itsdangerous](docs/any-repo.png)
+![The explorer on a TypeScript project, sindresorhus/ky](docs/typescript.png)
 
 ## A look around
 
+All of these are the real explorer, captured from the stores this README describes.
+
+![The blast radius of click's term_len function](docs/view.png)
+
+**A report.** The risk score with the sentences behind it, who depends on the change, recorded
+decisions, the tests to run and the people to ask, beside a graph with one ring per call of
+distance. Hollow nodes are callers no test reaches.
+
 | | |
 | --- | --- |
-| ![The explorer's front page](docs/explore.png) | ![History replay](docs/history.png) |
-| **The front page**: where a change travels furthest, files that change together with nothing linking them, the graph's relationships with live counts, and recorded decisions. | **History replay**: every commit that touched the code on screen, as a wave from what it changed out to everything that depends on it. Fixes show in amber. |
+| ![Callers and the tests that reach them](docs/tests.png) | ![A pinned call chain](docs/pinned.png) |
+| **Callers and tests.** Tests sit on the outer ring, joined to the code they exercise, so the untested gaps are easy to see. | **Follow a chain.** Click a node to pin the path from it to the change, with what it is and how many tests reach it; open its own report from there. |
+| ![History replay](docs/history.png) | ![The explorer's front page](docs/explore.png) |
+| **History replay.** Every commit that touched the code on screen, as a wave from what it changed out to everything that depends on it. Fixes show in amber. | **The front page.** Where a change travels furthest, files that change together with nothing linking them, the graph's relationships with live counts, and recorded decisions. |
+| ![A function in VS Code with 190 dependents](docs/vscode.png) | ![A pull request comment from the GitHub Action](docs/pr-comment.png) |
+| **At VS Code's scale.** 203,000 functions in one store; a report like this one is drawn in about a fifth of a second (see [How far it scales](#how-far-it-scales)). | **On a pull request.** The [GitHub Action](#in-ci) posts the same report as a comment and keeps it up to date; this is the comment it left on [pull request #1](https://github.com/Anushka180712/Blast-Radius/pull/1). |
 
-**On a pull request**, the [GitHub Action](#in-ci) posts the same report as a comment and keeps it
-up to date. See a real one on [pull request #1](https://github.com/Anushka180712/Blast-Radius/pull/1).
-**On a phone**, the report and graph stack, so a reviewer can check a link from a chat.
+<img src="docs/phone.png" alt="The report on a phone" width="260" align="right">
+
+**On a phone**, the report and graph stack, so a reviewer can check a link from a chat
+without opening a laptop. The search box, the risk score and the call chains all work at
+that width, and a browser test in CI checks that nothing scrolls sideways.
+
+<br clear="right">
 
 ## Features
 
@@ -438,6 +459,11 @@ other host name, and sends a strict content security policy. Opening a project i
 on loopback, and each request must carry a token from the page itself, so another website
 cannot make your explorer clone or read anything. It is meant for your own machine.
 
+A store that takes more than half a second to load (a few hundred thousand functions) is kept
+open while you click around and released after 15 quiet seconds, so pages stay quick and
+`blast remember` or `blast claim` from another terminal still get their turn. While a page is
+being drawn, a bar runs along the top; the graph grows outwards from the change ring by ring.
+
 ### In CI
 
 The repository is also a GitHub Action. On a pull request it builds the graph, reports the
@@ -649,26 +675,41 @@ Measured on a 4-core Linux machine with 15 GB of memory, reading up to 2,000 com
 on each project's main branch as of 8 December 2026 (click as in the store committed in `data/`,
 with all 2,190 of its commits):
 
-| Repository | Language | Functions | Call edges | Test-reach edges | Build | Peak memory | Store | One report |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| pallets/click | Python | 1,186 | 2,423 | 9,096 | 10 s | 120 MB | 14 MB | 0.2 s |
-| expressjs/express | JavaScript | 1,242 | 1,245 | 2,883 | 4 s | 100 MB | 13 MB | 0.2 s |
-| sindresorhus/ky | TypeScript | 1,387 | 1,502 | 16,660 | 7 s | 110 MB | 15 MB | 0.3 s |
-| django/django | Python | 31,174 | 60,845 | 384,195 | 66 s | 1.0 GB | 258 MB | about 3 s |
-| microsoft/vscode | TypeScript | 203,075 | 534,409 | 2,813,306 | 12 min | 1.6 GB | 368 MB | about 18 s |
+| Repository | Language | Functions | Call edges | Test-reach edges | Build | Peak memory | Store | Load | Report in the explorer |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| pallets/click | Python | 1,186 | 2,423 | 9,096 | 10 s | 120 MB | 14 MB | 0.2 s | 0.4 s |
+| expressjs/express | JavaScript | 1,242 | 1,245 | 2,883 | 4 s | 100 MB | 13 MB | 0.2 s | 0.3 s |
+| sindresorhus/ky | TypeScript | 1,387 | 1,502 | 16,660 | 6 s | 115 MB | 15 MB | 0.2 s | 0.4 s |
+| django/django | Python | 31,174 | 61,316 | 386,661 | 70 s | 710 MB | 214 MB | 2 s | under 0.1 s |
+| microsoft/vscode | TypeScript | 203,072 | 674,128 | 3,409,194 | 13 min | 4.3 GB | 403 MB | 14 s | 0.2 to 0.4 s |
+
+"Load" is reading the store into memory, which Relate does once when it opens a file; every
+CLI command pays it, and the explorer pays it once and then keeps the store open (see
+[The explorer](#the-explorer)). "Report in the explorer" is the time to build a full report
+page after that (a small store is opened afresh for each page, so its figure includes the
+load). For VS Code, `escapeRegExpCharacters` (196 dependents) and all of
+`strings.ts` (100 functions, 3,500 dependents). The front page's graph-wide counts take a few
+seconds once, then are kept.
 
 The VS Code build splits into reading the code (about 50 s), mapping 2,000 commits onto
 functions version by version (about 5 minutes), writing the graph (2 minutes) and working out
-which tests reach which code (3 minutes, 2.8 million edges). A report is slower there mostly
-because a widely used function has thousands of dependents to rank; the explorer opens the store
-once per request, so expect the same wait per page. `--max-commits` trades history for time.
+which tests reach which code (3.5 minutes, 3.4 million edges). `--max-commits` trades history
+for time.
 
-Two things in the build were changed because of these runs. Test reach used to be one
-variable-length Cypher match; on Django it was still running after 20 minutes, so it is now a
-breadth-first walk over the call edges already in memory, written back in batches, and gives
-the same edges. And Relate refuses a single commit over 256 MB, which VS Code's graph passes,
-so a build now commits every 20,000 rows into its scratch file, which only replaces the real
-store once it is complete.
+These runs changed the code in four places, each checked to give the same answers as before:
+
+- **Test reach** was one variable-length Cypher match; on Django it was still running after
+  20 minutes. It is now a breadth-first walk over the call edges already in memory, streamed
+  into the store in batches.
+- **Commit size.** Relate refuses a single commit over 256 MB, which VS Code's graph passes,
+  so a build commits every 20,000 rows into its scratch file, which only replaces the real
+  store once it is complete.
+- **Dependents** were one variable-length match from every function in the graph towards the
+  target. They are now walked outwards from the target one hop at a time, each hop a single
+  anchored query: on VS Code, 3.3 s became 0.01 s for the same rows.
+- **Small queries with large plans.** A grouped count over every relationship (front page)
+  and a labelled join on breakage edges each took over ten seconds on VS Code; each now asks
+  the engine a question it answers from its indexes.
 
 ## Accuracy and limits
 
