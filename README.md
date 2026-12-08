@@ -9,12 +9,13 @@
 [Your own project](#open-your-own-project) ·
 [Features](#features) ·
 [How it uses Relate](#how-it-uses-relate) ·
-[Architecture](#architecture)
+[Architecture](#architecture) ·
+[Scale](#how-far-it-scales)
 
 Pick a function you are about to change. Blast Radius tells you:
 
 - **what depends on it**, ranked, with the exact call chain for each caller;
-- **which tests reach it**, the `pytest` command to run them, and the callers *no* test reaches;
+- **which tests reach it**, the command to run just those (`pytest`, `vitest`, `jest`, ...), and the callers *no* test reaches;
 - **what quietly changes with it**: files that move in the same commits with no import between them;
 - **why it is written that way**, from decisions people and coding agents recorded;
 - **who to ask**, and who to call first if it breaks;
@@ -86,11 +87,22 @@ blast open ~/code/my-service                         # any local checkout
 blast open https://github.com/pallets/itsdangerous   # any git URL (https, ssh, git@)
 ```
 
-**Which repositories work.** Any git repository with Python in it, public or one you can clone.
-The call graph, tests and blind spots come from the Python code; history (co-change, owners, who
-to ask) is read for every file, so mixed-language projects get those for all their files. A
-repository with no Python is refused with a message that says so; other languages are not
-parsed yet.
+**Which repositories work.** Any git repository with Python, JavaScript or TypeScript in it,
+public or one you can clone. Those three languages give the call graph, tests and blind spots,
+and land in the same graph, so a project with a Python backend and a TypeScript frontend is one
+picture. History (co-change, owners, who to ask) is read for every file whatever its language.
+A repository with none of the three is refused with a message that says so.
+
+| Language | Read with | Tests recognised | Test command |
+| --- | --- | --- | --- |
+| Python | `ast` | `test_*` functions and `Test*` classes under test paths | `pytest` with node ids |
+| JavaScript, TypeScript (`.js .jsx .mjs .cjs .ts .tsx .mts .cts`) | tree-sitter | `it` / `test` inside `describe`, in `*.test.*`, `*.spec.*`, `__tests__/`, `test/` | `vitest`, `jest`, `mocha` or `ava` from `package.json`, else `npm test` |
+
+For JavaScript and TypeScript, calls are followed through ES imports (named, default, aliased,
+namespace), `require`, re-exports, classes and `this`, `extends`/`super`, constructor
+parameter types, `new X()`, and CommonJS `module.exports` and `prototype` assignments.
+`@/` and `~/` imports are taken to mean `src/`. Type declaration files and minified bundles
+are skipped.
 
 **Where things go.** A folder gets its store next to it as `blast-radius.rl`; a URL is cloned
 into `~/.cache/blast-radius/`. The graph is rebuilt only when there are new commits, so opening
@@ -251,6 +263,7 @@ Relate features in use:
 flowchart LR
     subgraph Ingest
         A[Python source] -->|ast| P[pyparse.py<br/>modules, classes,<br/>functions, calls]
+        J[JS / TS source] -->|tree-sitter| JP[jsparse.py<br/>same shapes] --> P
         G[git history] -->|log -p -U0 + blobs| H[gitlog.py<br/>commits, hunks to functions,<br/>issues, co-change]
         P --> I[ingest.py]
         H --> I
@@ -269,9 +282,11 @@ flowchart LR
 | Module | Responsibility |
 | --- | --- |
 | `pyparse.py` | Walks the tree with `ast`. Resolves calls through imports, re-exports, `self`/`super`, annotated parameters, constructor assignments and subclass overrides. Every edge records how it was resolved. |
+| `jsparse.py` | Reads JavaScript and TypeScript with tree-sitter into the same modules, classes and functions, so resolution, ingestion and reports need no second path. Finds `describe`/`it` tests and the project's test runner. |
+| `languages.py` | Which files are source, and the function line ranges history mapping uses, for each language. |
 | `gitlog.py` | Reads `git log --numstat` and `git log -p -U0`, fetches each post-commit blob through one `git cat-file --batch` process, and maps hunks onto that version's functions. |
 | `embed.py` | Dependency-free 256-dimension vectors from identifier sub-words and trigrams. |
-| `ingest.py` | Writes the graph in batches, derives edges with Cypher, and swaps the finished file into place. |
+| `ingest.py` | Writes the graph in batches, works out test reach and counts in memory, derives expertise and churn with Cypher, and swaps the finished file into place. |
 | `impact.py` | Target resolution, the four signals, ranking, risk score, hotspots. |
 | `diff.py` | Maps `git diff -U0` hunks onto functions in the current tree. |
 | `cli.py`, `render.py` | The `blast` command and its terminal output. |
@@ -628,14 +643,44 @@ where the radius named the exact function a later fix changed, with the call cha
 there. Today's graph stands in for the code at each past commit, so read the numbers as an
 estimate. `--window`, `--last` and `--depth` change the setup; `--json` returns everything.
 
+## How far it scales
+
+Measured on a 4-core Linux machine with 15 GB of memory, reading up to 2,000 commits of history,
+on each project's main branch as of 8 December 2026 (click as in the store committed in `data/`,
+with all 2,190 of its commits):
+
+| Repository | Language | Functions | Call edges | Test-reach edges | Build | Peak memory | Store | One report |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| pallets/click | Python | 1,186 | 2,423 | 9,096 | 10 s | 120 MB | 14 MB | 0.2 s |
+| expressjs/express | JavaScript | 1,242 | 1,245 | 2,883 | 4 s | 100 MB | 13 MB | 0.2 s |
+| sindresorhus/ky | TypeScript | 1,387 | 1,502 | 16,660 | 7 s | 110 MB | 15 MB | 0.3 s |
+| django/django | Python | 31,174 | 60,845 | 384,195 | 66 s | 1.0 GB | 258 MB | about 3 s |
+| microsoft/vscode | TypeScript | 203,075 | 534,409 | 2,813,306 | 12 min | 1.6 GB | 368 MB | about 18 s |
+
+The VS Code build splits into reading the code (about 50 s), mapping 2,000 commits onto
+functions version by version (about 5 minutes), writing the graph (2 minutes) and working out
+which tests reach which code (3 minutes, 2.8 million edges). A report is slower there mostly
+because a widely used function has thousands of dependents to rank; the explorer opens the store
+once per request, so expect the same wait per page. `--max-commits` trades history for time.
+
+Two things in the build were changed because of these runs. Test reach used to be one
+variable-length Cypher match; on Django it was still running after 20 minutes, so it is now a
+breadth-first walk over the call edges already in memory, written back in batches, and gives
+the same edges. And Relate refuses a single commit over 256 MB, which VS Code's graph passes,
+so a build now commits every 20,000 rows into its scratch file, which only replaces the real
+store once it is complete.
+
 ## Accuracy and limits
 
 Blast Radius reads code; it does not run it. Calls through untyped variables, dynamic
 dispatch on objects it cannot type, `getattr`, and callbacks passed as values are missed or
 linked only when the method name is rare in the project. That makes the blast radius a lower
 bound and the blind spots an upper bound. Each edge carries `how` it was resolved so the
-weaker ones can be filtered. Only Python is analysed today; history mining works for any
-language, so co-change and ownership are available for every file in a repository.
+weaker ones can be filtered. JavaScript is harder to read statically than Python: calls on
+values with no import or type behind them are linked only when the method name is rare in the
+project, and very common names (`push`, `then`, `map`, ...) are never guessed. Python,
+JavaScript and TypeScript are analysed; other languages get history (co-change, ownership,
+experts) but no call graph.
 
 ## Development
 
@@ -650,7 +695,11 @@ directory, and check parsing, history mining, every report section, decision mem
 a locked store and a rebuild), the CLI, the MCP server, the HTML view and the explorer (over a
 real HTTP connection) against it. CI runs them on Linux and macOS with Python 3.10, 3.12 and
 3.13, and checks that the committed store and its example decisions still open with the
-current code.
+current code. A separate job drives the explorer in Chromium with Playwright: the graph
+draws with its labels, clicking a function opens its report, opening another project works
+(and a bad path fails with a clear message), and a phone-sized screen does not scroll sideways.
+Run those locally with `pip install playwright`, then `python -m playwright install chromium`
+and `pytest tests/test_browser.py`.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 

@@ -35,7 +35,7 @@ MAX_FILES_PER_COMMIT_FOR_COUPLING = 25
 MIN_CO_CHANGES = 3
 TEST_REACH_DEPTH = 4
 # Rows written per commit while building. Small projects fit in one; very large ones need several.
-BUILD_COMMIT_ROWS = 100_000
+BUILD_COMMIT_ROWS = 20_000
 
 
 def person_id(email: str, name: str) -> str:
