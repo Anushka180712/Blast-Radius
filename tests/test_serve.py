@@ -191,3 +191,38 @@ def test_a_busy_port_falls_back_to_the_next(capsys):
         assert f"Port {port} is in use" in capsys.readouterr().out
     finally:
         busy.close()
+
+
+def test_a_slow_store_stays_open_until_idle(store_path, monkeypatch):
+    monkeypatch.setattr(App, "KEEP_OPEN_AFTER", 0.0)  # treat every open as slow
+    app = App(store_path)
+    try:
+        held = app._db
+        assert held is not None
+        assert app.radius("normalize", "2")[0] == HTTPStatus.OK
+        assert app._db is held  # reused, not reopened
+        app.release(idle_only=True)
+        assert app._db is held  # still in use
+        app._last_used -= App.IDLE_RELEASE + 1
+        app.release(idle_only=True)
+        assert app._db is None and held.conn.closed
+        assert app.radius("normalize", "2")[0] == HTTPStatus.OK  # opens again on demand
+    finally:
+        app.close()
+
+
+def test_a_fast_store_is_not_held(app):
+    app.home()
+    assert app._db is None
+
+
+def test_front_page_is_kept_while_the_store_is_held(store_path, monkeypatch):
+    monkeypatch.setattr(App, "KEEP_OPEN_AFTER", 0.0)
+    app = App(store_path)
+    try:
+        first = app.home()
+        assert app.home() is first
+        app.release()
+        assert app.home() is not first
+    finally:
+        app.close()

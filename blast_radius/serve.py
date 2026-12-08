@@ -12,6 +12,7 @@ import json
 import logging
 import secrets
 import threading
+import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -287,9 +288,11 @@ CONNECTIONS = [
 
 def _connections(db: Store) -> str:
     """A strip that shows what the graph links, with live counts from the store."""
+    # One count per relationship, each fully labelled: the engine answers those from its
+    # statistics, where a single grouped count would walk every edge in the graph.
     counts = {
-        (r["a"], r["t"], r["b"]): r["n"]
-        for r in db.rows("MATCH (a)-[r]->(b) RETURN labels(a)[0] AS a, type(r) AS t, labels(b)[0] AS b, count(*) AS n")
+        (a, rel, b): db.one(f"MATCH (:{a})-[r:{rel}]->(:{b}) RETURN count(r) AS n")["n"]
+        for a, rel, b, _noun, _what in CONNECTIONS
     }
     e = html.escape
     items = []
@@ -445,14 +448,18 @@ class _Handler(BaseHTTPRequestHandler):
 class App:
     """Page logic, kept apart from HTTP so it can be tested without a socket.
 
-    The store is opened for each request and closed again, so other processes (people
-    recording decisions, agents claiming code) can write to it while the explorer runs.
+    A small store is opened for each request and closed again, so other processes (people
+    recording decisions, agents claiming code) can write to it while the explorer runs. A large
+    one takes seconds to load, so it stays open while someone is clicking around and is let go
+    after IDLE_RELEASE seconds without a request; writers that find it busy wait or use the
+    journal, as they would for any reader.
     """
+
+    KEEP_OPEN_AFTER = 0.5  # seconds an open has to take before it is worth keeping
+    IDLE_RELEASE = 15.0
 
     def __init__(self, store_path: str, loopback: bool = True):
         self.store_path = store_path
-        with Store(store_path) as db:
-            self.meta = db.meta()
         self.loopback = loopback
         self.journal_seen = -1.0  # check on the first request
         # Opening another repository clones URLs and reads local folders, so it is offered
@@ -461,6 +468,12 @@ class App:
         self.token = secrets.token_urlsafe(18)
         self.jobs: dict[str, dict] = {}
         self._lock = threading.Lock()
+        self._db: Store | None = None
+        self._db_path = ""
+        self._last_used = 0.0
+        self._home: tuple[Store, str] | None = None
+        with self._open() as db:
+            self.meta = db.meta()
 
     # ------------------------------------------------------------ opening another repository
     def start_open(self, target: str) -> str:
@@ -507,9 +520,10 @@ class App:
         if mtime == self.journal_seen:
             return
         self.journal_seen = mtime
-        with Store(self.store_path, wait=2.0) as db:
+        with self._open() as db:
             if not decisions.pending(db):
                 return
+        self.release()  # the sync below needs to write
         try:
             result = decisions.sync(self.store_path)
             log.info("added %d decisions and %d breakages from the journals", result["added"], result["breakages"])
@@ -517,14 +531,47 @@ class App:
             log.warning("could not add new journal entries yet: %s", exc)
 
     @contextmanager
+    def _open(self) -> Iterator[Store]:
+        if self._db is not None and self._db_path != self.store_path:
+            self.release()  # another project was opened
+        if self._db is not None:
+            yield self._db
+            self._last_used = time.monotonic()
+            return
+        started = time.monotonic()
+        db = Store(self.store_path, wait=3.0)
+        slow = time.monotonic() - started >= self.KEEP_OPEN_AFTER
+        try:
+            yield db
+        finally:
+            if slow:
+                self._db, self._db_path, self._last_used = db, self.store_path, time.monotonic()
+            else:
+                db.close()
+
+    @contextmanager
     def _read(self) -> Iterator[Store]:
         self.refresh()
-        with Store(self.store_path, wait=3.0) as db:
+        with self._open() as db:
             yield db
+
+    def release(self, idle_only: bool = False) -> None:
+        """Let go of a store kept open, now or once it has been idle long enough."""
+        if self._db is None or (idle_only and time.monotonic() - self._last_used < self.IDLE_RELEASE):
+            return
+        db, self._db, self._home = self._db, None, None
+        db.close()
 
     def home(self) -> str:
         with self._read() as db:
-            return home_page(db, open_token=self.token if self.can_open else None)
+            # The front page counts across the whole graph. A held store cannot change under
+            # us (writers wait for it), so the page is kept until the store is let go.
+            if self._home is not None and self._home[0] is db:
+                return self._home[1]
+            page = home_page(db, open_token=self.token if self.can_open else None)
+            if db is self._db:
+                self._home = (db, page)
+            return page
 
     def radius(self, target: str, depth: str) -> tuple[HTTPStatus, str]:
         try:
@@ -541,11 +588,19 @@ class App:
                 return HTTPStatus.NOT_FOUND, home_page(db, notice=exc, query=target)
 
     def suggest(self, prefix: str) -> list[dict]:
-        with Store(self.store_path, wait=3.0) as db:
+        with self._open() as db:
             return impact.suggest(db, prefix[:100])
 
     def close(self) -> None:
-        """Nothing is held open between requests."""
+        self.release()
+
+
+class _Server(HTTPServer):
+    def service_actions(self) -> None:
+        # Runs on the serving thread between requests, which is the thread that opened the store.
+        app = getattr(self.RequestHandlerClass, "app", None)
+        if app is not None:
+            app.release(idle_only=True)
 
 
 def _bind(host: str, port: int, handler) -> HTTPServer:
@@ -555,7 +610,7 @@ def _bind(host: str, port: int, handler) -> HTTPServer:
 
     for candidate in [port] + ([port + i for i in range(1, 20)] if port else []):
         try:
-            httpd = HTTPServer((host, candidate), handler)
+            httpd = _Server((host, candidate), handler)
         except OSError as exc:
             if exc.errno != errno.EADDRINUSE:
                 raise
@@ -571,7 +626,7 @@ def _bind(host: str, port: int, handler) -> HTTPServer:
 
 
 def serve(store_path: str, host: str = "127.0.0.1", port: int = 8765, open_browser: bool = False) -> None:
-    # Requests are answered one at a time on this thread; each opens the store and closes it.
+    # Requests are answered one at a time on this thread (see App for how the store is held).
     app = App(store_path, loopback=host in LOOPBACK)
     handler = type("Handler", (_Handler,), {"app": app})
     httpd = _bind(host, port, handler)

@@ -237,20 +237,7 @@ def _dependents(db: Store, fn_seeds: list[str], class_seeds: list[str], depth: i
     if not fn_seeds and not class_seeds:
         return []
     # Instantiating a class counts as depending on it: treat the instantiation as a first hop.
-    rows = (
-        db.rows(
-            f"MATCH p = (c:Function {{in_tests: false}})-[:CALLS*1..{depth}]->(t:Function) "
-            "WHERE t.id IN $ids AND NOT c.id IN $ids "
-            "WITH c, p ORDER BY length(p) "
-            "WITH c, collect(p)[0] AS best, min(length(p)) AS depth, "
-            "     max(reduce(w = 1.0, r IN relationships(p) | w * r.weight)) AS confidence "
-            "RETURN c.id AS id, c.path AS path, c.lineno AS lineno, depth, confidence, "
-            "       c.fan_in AS fan_in, c.test_count AS test_count, [n IN nodes(best) | n.id] AS via",
-            {"ids": fn_seeds},
-        )
-        if fn_seeds
-        else []
-    )
+    rows = _callers_within(db, fn_seeds, depth) if fn_seeds else []
     seen = {r["id"] for r in rows}
     if class_seeds:
         for r in db.rows(
@@ -269,6 +256,59 @@ def _dependents(db: Store, fn_seeds: list[str], class_seeds: list[str], depth: i
         r["test_count"] = r["test_count"] or 0
     rows.sort(key=lambda r: (-r["score"], r["depth"], r["id"]))
     return rows
+
+
+def _callers_within(db: Store, seeds: list[str], depth: int) -> list[dict]:
+    """Every non-test function that reaches a seed in at most ``depth`` calls.
+
+    For each: the fewest calls it takes (``depth``), one shortest chain (``via``), and the
+    surest chain within reach (``confidence``, the product of edge weights). Walked one hop
+    at a time, each hop a single anchored query: a variable-length match over a graph the
+    size of VS Code's spends seconds enumerating paths that are thrown away.
+    """
+    seed_set = set(seeds)
+    nearest: dict[str, int] = {s: 0 for s in seeds}
+    nxt: dict[str, str] = {}  # caller -> the callee one step nearer a seed on a shortest chain
+    best: dict[str, float] = {s: 1.0 for s in seeds}  # surest chain of at most k calls so far
+    in_tests: dict[str, bool] = {}
+    frontier = set(seeds)
+    for k in range(1, depth + 1):
+        if not frontier:
+            break
+        edges = db.rows(
+            "MATCH (c:Function)-[r:CALLS]->(t:Function) WHERE t.id IN $ids "
+            "RETURN c.id AS c, t.id AS t, r.weight AS w, c.in_tests AS in_tests",
+            {"ids": sorted(frontier)},
+        )
+        improved: dict[str, float] = {}
+        for e in sorted(edges, key=lambda e: (e["c"], e["t"])):
+            c, t = e["c"], e["t"]
+            in_tests[c] = bool(e["in_tests"])
+            conf = best[t] * (e["w"] if e["w"] is not None else 1.0)
+            if conf > max(best.get(c, 0.0), improved.get(c, 0.0)):
+                improved[c] = conf
+            if c not in nearest:
+                nearest[c], nxt[c] = k, t
+        best.update(improved)
+        frontier = set(improved)
+    rows = [c for c in nearest if c not in seed_set and not in_tests.get(c, True)]
+    if not rows:
+        return []
+    attrs = {
+        r["id"]: r
+        for r in db.rows(
+            "MATCH (c:Function) WHERE c.id IN $ids "
+            "RETURN c.id AS id, c.path AS path, c.lineno AS lineno, c.fan_in AS fan_in, c.test_count AS test_count",
+            {"ids": rows},
+        )
+    }
+    out = []
+    for c in rows:
+        via = [c]
+        while via[-1] in nxt:
+            via.append(nxt[via[-1]])
+        out.append({**attrs[c], "depth": nearest[c], "confidence": best[c], "via": via})
+    return out
 
 
 def _learned_from_breakage(db: Store, fn_seeds: list[str], dependents: list[dict]) -> None:

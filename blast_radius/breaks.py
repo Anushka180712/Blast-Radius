@@ -152,22 +152,30 @@ def pending(db: Store) -> int:
 
 def broke_tests(db: Store, ids: list[str]) -> dict[str, dict]:
     """Tests that failed before when this code changed: test id -> {times, last_ts}."""
-    rows = db.rows(
-        "MATCH (s:Function)-[b:BROKE]->(t:Function) WHERE s.id IN $ids "
-        "RETURN t.id AS id, t.path AS path, t.qualname AS qualname, sum(b.times) AS times, max(b.last_ts) AS last_ts",
+    # The far end is left unlabelled (BROKE only ever reaches a function): with a label, the
+    # planner scans every function to join on, which takes seconds on a very large graph.
+    out: dict[str, dict] = {}
+    for r in db.rows(
+        "MATCH (s:Function) WHERE s.id IN $ids MATCH (s)-[b:BROKE]->(t) "
+        "RETURN t.id AS id, t.path AS path, t.qualname AS qualname, b.times AS times, b.last_ts AS last_ts",
         {"ids": ids},
-    )
-    return {r["id"]: r for r in rows}
+    ):
+        hit = out.setdefault(r["id"], {**r, "times": 0, "last_ts": r["last_ts"]})
+        hit["times"] += r["times"] or 0
+        hit["last_ts"] = max(hit["last_ts"] or 0, r["last_ts"] or 0)
+    return out
 
 
 def broke_dependents(db: Store, ids: list[str]) -> dict[str, int]:
     """Dependents covered by tests that broke before: function id -> number of such tests."""
-    rows = db.rows(
-        "MATCH (s:Function)-[:BROKE]->(t:Function)-[:EXERCISES]->(d:Function) WHERE s.id IN $ids "
-        "RETURN d.id AS id, count(DISTINCT t) AS tests",
+    seen: dict[str, set[str]] = {}
+    for r in db.rows(
+        "MATCH (s:Function) WHERE s.id IN $ids MATCH (s)-[:BROKE]->(t)-[:EXERCISES]->(d) "
+        "RETURN d.id AS id, t.id AS test",
         {"ids": ids},
-    )
-    return {r["id"]: r["tests"] for r in rows}
+    ):
+        seen.setdefault(r["id"], set()).add(r["test"])
+    return {k: len(v) for k, v in seen.items()}
 
 
 def fragile(db: Store, limit: int = 10) -> list[dict]:
